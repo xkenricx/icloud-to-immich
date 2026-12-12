@@ -1,11 +1,63 @@
 # iCloud to Immich
 
+[![Latest release](https://img.shields.io/github/v/release/xkenricx/icloud-to-immich)](https://github.com/xkenricx/icloud-to-immich/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Runs on Docker, Windows, Mac](https://img.shields.io/badge/runs%20on-Docker%20%7C%20Windows%20%7C%20Mac-informational)
+
 Move your photos and videos from **iCloud** into your own **[Immich](https://immich.app)**
 photo server. Every file is checked to be an exact copy. Afterwards, only if you want
 to, the app can free up the space in iCloud and on your iPhone.
 
 You don't need to be technical. You follow six steps on a web page, and each one tells
 you what to do.
+
+## Why this app?
+
+Moving a big iCloud library into Immich usually means command-line tools: download
+everything to a disk with one tool, import that folder into Immich with another, then
+check by hand that it all arrived before you dare delete anything from iCloud. This app
+does the whole move on one guided page:
+
+- **No command line.** Six steps in your browser, in plain language.
+- **Nothing is deleted until it's proven.** After each upload the app asks Immich for the
+  file's checksum and compares it with what Apple sent. Only photos whose every file
+  matches can be removed from iCloud, and only if you ask.
+- **No spare disk needed.** Photos pass through one at a time on their way from Apple to
+  your Immich. You don't need room for your whole library.
+- **Keeps what matters.** Live Photos keep their motion, edited photos keep their
+  original, albums are recreated, favorites stay favorites, hidden photos go to Archive.
+- **Pause any time, never duplicates.** Stop and continue later. Anything already copied
+  is skipped.
+- **One install for the whole household.** Everyone signs in to their own Immich and
+  their own iCloud, privately, at the same time.
+
+### How it compares
+
+| | iCloud to Immich | icloudpd + an Immich importer |
+|---|---|---|
+| How you use it | A guided web page | Command line |
+| Free disk space needed | A few files at a time | Your whole library, copied in two stages |
+| Checks each file arrived in Immich intact | Yes, by checksum, for every file | Up to you |
+| Frees up iCloud space | Optional, only photos verified in Immich | icloudpd can delete after downloading, but it can't know what's in Immich |
+| Albums, Live Photos, edits | Recreated and kept together | Depends on the tools and settings you pick |
+| Best for | A one-time move, and people who aren't technical | Ongoing scheduled backups and scripting |
+
+This app is built for **moving** your library. If you want a nightly backup that keeps
+running forever, [icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader)
+is an excellent tool for that.
+
+### Is it safe to give it my Apple ID?
+
+It's a fair question to ask of any app. Here's what this one does:
+
+- **It runs only on your own computer or server.** It talks to Apple and to your Immich,
+  and nothing else. There's no developer server, no account to create, and no tracking
+  or telemetry.
+- **Your Apple password is never saved.** It's held in memory just long enough to sign
+  in. Apple's sign-in cookies live in a temporary folder that's deleted when you finish.
+- **It's open source** (MIT). Every line is in this repository, and the downloads are
+  built from it by GitHub Actions, in public.
+- **Security reports are welcome**, privately. See [SECURITY.md](SECURITY.md).
 
 > **Not affiliated with Apple or Immich.** The app reaches iCloud through an
 > *unofficial* connection that Apple could change at any time. The optional last step
