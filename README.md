@@ -11,6 +11,13 @@ to, the app can free up the space in iCloud and on your iPhone.
 You don't need to be technical. You follow six steps on a web page, and each one tells
 you what to do.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/3-choose-dark.png">
+    <img src="docs/images/3-choose-light.png" width="640" alt="Step 3 of the app, Choose what to move: options for the last 30 days, everything, only older photos or a specific period, with totals of 18,432 photos and videos, 96.4 GB, 6,210 Live Photos and 1,384 edited photos">
+  </picture>
+</p>
+
 ## Why this app?
 
 Moving a big iCloud library into Immich usually means command-line tools: download
@@ -208,6 +215,33 @@ while it copies.
    devices. You see exactly how many first and type `DELETE` to confirm. Anything not
    confirmed as an exact copy in Immich is never deleted.
 6. **Finish**: sign out.
+
+<details>
+<summary><b>See the steps</b> (screenshots with sample data)</summary>
+<br>
+
+**1. Sign in to your Immich**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/1-sign-in-dark.png">
+  <img src="docs/images/1-sign-in-light.png" width="600" alt="Step 1: Immich address, email and password, with a link to use an API key instead">
+</picture>
+
+**4. Copy to Immich**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/4-copying-dark.png">
+  <img src="docs/images/4-copying-light.png" width="600" alt="Step 4 while copying: progress bar, 7,215 of 18,432 copied, 38.1 GB of 96.4 GB, about 2.2 hours left, and a Pause button">
+</picture>
+
+**5. Free up space (optional)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/5-free-up-space-dark.png">
+  <img src="docs/images/5-free-up-space-light.png" width="600" alt="Step 5: a warning that 18,432 photos and videos confirmed in Immich would be deleted from iCloud, and a box where you type DELETE to confirm">
+</picture>
+
+</details>
 
 > **Getting the space back:** deleted photos wait in **Recently Deleted** for 30 days,
 > just like when you delete them in the Photos app. To free the space right away, on
