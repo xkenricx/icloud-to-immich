@@ -216,9 +216,9 @@ while it copies.
    confirmed as an exact copy in Immich is never deleted.
 6. **Finish**: sign out.
 
-<details>
-<summary><b>See the steps</b> (screenshots with sample data)</summary>
-<br>
+### What it looks like
+
+*Screenshots with sample data.*
 
 **1. Sign in to your Immich**
 
@@ -240,8 +240,6 @@ while it copies.
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/5-free-up-space-dark.png">
   <img src="docs/images/5-free-up-space-light.png" width="600" alt="Step 5: a warning that 18,432 photos and videos confirmed in Immich would be deleted from iCloud, and a box where you type DELETE to confirm">
 </picture>
-
-</details>
 
 > **Getting the space back:** deleted photos wait in **Recently Deleted** for 30 days,
 > just like when you delete them in the Photos app. To free the space right away, on
