@@ -53,5 +53,30 @@ class UpdateAssetTest(unittest.TestCase):
             im.update_asset("gone", isFavorite=True)
 
 
+class LockedFolderTest(unittest.TestCase):
+    """A real run: IMG_0928.PNG was in the person's Locked Folder. Immich matched it by
+    checksum but answered 'Not found or no asset.read access' when the app read it."""
+
+    def test_unreadable_asset_gets_a_plain_explanation(self):
+        from app.immich import LOCKED_OR_UNREADABLE
+        im = FakeImmichServer("PUT")
+        def locked(method, path, **kw):
+            raise ImmichError('Immich error 400 on /assets/x: {"message":"Not found or no asset.read access"}', 400)
+        im._req = locked
+        with self.assertRaises(ImmichError) as ctx:
+            im.asset("x")
+        self.assertEqual(str(ctx.exception), LOCKED_OR_UNREADABLE)
+        self.assertIn("Locked Folder", str(ctx.exception))
+
+    def test_other_asset_errors_are_unchanged(self):
+        im = FakeImmichServer("PUT")
+        def broken(method, path, **kw):
+            raise ImmichError("Immich error 500 on /assets/x: boom", 500)
+        im._req = broken
+        with self.assertRaises(ImmichError) as ctx:
+            im.asset("x")
+        self.assertIn("500", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

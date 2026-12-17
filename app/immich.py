@@ -19,6 +19,10 @@ UNREACHABLE = ("Can't reach Immich at {url}. Check that you typed the same addre
 SSL_PROBLEM = ("Immich at {url} uses a security certificate this app doesn't trust. Try the same "
                "address starting with http:// instead of https://, or the address you use on your "
                "home network.")
+LOCKED_OR_UNREADABLE = (
+    "This photo is already in Immich, but somewhere this app isn't allowed to read, usually your "
+    "Locked Folder. It stays safely in iCloud. To finish it, move it out of the Locked Folder in "
+    "Immich, click Try again here, then move it back. Or just leave it in iCloud.")
 
 
 class ImmichError(Exception):
@@ -224,7 +228,14 @@ class Immich:
         return res["id"], res.get("status", "created")
 
     def asset(self, asset_id: str) -> dict:
-        return self._req("GET", f"/assets/{asset_id}")
+        try:
+            return self._req("GET", f"/assets/{asset_id}")
+        except ImmichError as e:
+            # Seen for real: a photo in the person's Locked Folder. Immich's duplicate check
+            # still finds it by checksum, but reading it needs the Locked Folder PIN.
+            if e.status == 400 and "asset.read" in str(e):
+                raise ImmichError(LOCKED_OR_UNREADABLE, 400) from e
+            raise
 
     def verify(self, asset_id: str, sha1_hex: str) -> bool:
         """True only if Immich holds this asset, not in trash, with exactly our bytes."""

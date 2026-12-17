@@ -304,6 +304,7 @@ old "two-step verification".
 | **"iCloud Photos can't be reached from the web"** | Turn on *Access iCloud Data on the Web* (see [What you'll need](#what-youll-need)). |
 | **It seems slow** | That's normal: it copies and checks one photo at a time, and Apple sets the download speed. See [How long will it take?](#how-long-will-it-take) |
 | **Some items "didn't copy"** | Click the button to try them again. They stay safely in iCloud until they copy. |
+| **"…already in Immich, but somewhere this app isn't allowed to read"** | The photo is in your Immich **Locked Folder**. Immich recognizes it as a copy but won't let the app look at it without your PIN, so the app can't confirm it and won't delete it from iCloud. To finish it: move it out of the Locked Folder, click **Try again**, then move it back. Or leave it in iCloud. |
 | **"…is in the Immich trash"** | That photo is already in Immich, but in its trash. In Immich, open **Trash** and **Restore** it (or empty it from the trash), then try again. |
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and

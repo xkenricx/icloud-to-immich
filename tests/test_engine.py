@@ -423,3 +423,21 @@ class AlreadyInImmichTest(unittest.TestCase):
         self.assertEqual((a1["favorite"], a1["visibility"]), (True, "archive"))   # added
         self.assertEqual((a2["favorite"], a2["visibility"]), (True, "archive"))   # not undone
         self.assertEqual([u[0] for u in im.updates], [pre[("asset1", "original")]])
+
+
+    def test_match_in_locked_folder_fails_clearly_and_is_kept(self):
+        from app.immich import LOCKED_OR_UNREADABLE
+        eng, ic, im, pre = self.make([item(1), item(2)], preload=[("asset1", "original", {})])
+        locked_id = pre[("asset1", "original")]
+        real_asset = im.asset
+        def asset(aid):
+            if aid == locked_id:
+                raise ImmichError(LOCKED_OR_UNREADABLE, 400)
+            return real_asset(aid)
+        im.asset = asset
+        im.verify = lambda aid, sha1: asset(aid) and FakeImmich.verify(im, aid, sha1)
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(self.state.status("asset1"), "failed")
+        self.assertIn("Locked Folder", self.state.failures()[0]["error"])
+        self.assertEqual(self.state.status("asset2"), "verified")      # the rest carry on
+        self.assertEqual([i.id for i in eng.deletable(Scope())], ["asset2"])
