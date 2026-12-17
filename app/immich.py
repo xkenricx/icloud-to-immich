@@ -20,9 +20,10 @@ SSL_PROBLEM = ("Immich at {url} uses a security certificate this app doesn't tru
                "address starting with http:// instead of https://, or the address you use on your "
                "home network.")
 LOCKED_OR_UNREADABLE = (
-    "This photo is already in Immich, but somewhere this app isn't allowed to read, usually your "
-    "Locked Folder. It stays safely in iCloud. To finish it, move it out of the Locked Folder in "
-    "Immich, click Try again here, then move it back. Or just leave it in iCloud.")
+    "This photo is in your Immich Locked Folder, so this app can't check it, and it won't delete "
+    "it from iCloud. Either check it in Immich yourself and delete it from iCloud by hand, or move "
+    "it out of the Locked Folder, click Try again here, free up space in step 5, then move it back "
+    "into the Locked Folder.")
 
 
 class ImmichError(Exception):
