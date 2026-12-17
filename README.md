@@ -96,6 +96,8 @@ Immich and never pass through anyone else's computer.
      no Immich password), use an **API key** instead. In Immich: profile picture →
      **Account Settings** → **API Keys** → **New API Key**, leave all permissions on, and
      copy the key it shows (only once). In the app, click **Use an API key**.
+     Prefer a key that can only do what this app needs? See
+     [API key permissions](#api-key-permissions).
 3. **Your Apple ID and password**, and your iPhone nearby for the 6-digit code Apple
    sends.
 
@@ -309,6 +311,25 @@ old "two-step verification".
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and
 describe what you see. For security problems, see [SECURITY.md](SECURITY.md).
+
+## API key permissions
+
+If you sign in to Immich with an API key, it can have just these 8 permissions instead of
+all of them:
+
+| Permission | What the app uses it for |
+|---|---|
+| `user.read` | Shows which Immich account you're signed in to |
+| `asset.upload` | Uploads photos and videos, and asks Immich whether it already has a file |
+| `asset.read` | Checks each copy's checksum to confirm it's exact |
+| `asset.update` | Links Live Photos, and marks favorites and archived (hidden) photos |
+| `stack.create` | Stacks an edited photo on top of its original |
+| `album.read` | Finds albums you already have, so they aren't duplicated |
+| `album.create` | Creates albums that don't exist yet |
+| `albumAsset.create` | Adds photos to albums |
+
+The app never deletes, trashes or downloads anything from Immich, and doesn't need any
+admin permission. These are the same in Immich 3.x and the next major version.
 
 ## Privacy
 
