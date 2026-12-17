@@ -57,6 +57,7 @@ class App:
         self.immich_info: dict | None = None
         self.icloud: ICloud | None = None
         self.icloud_status = "signed_out"   # signed_out | needs_2fa | signed_in
+        self.icloud_error = ""              # why the last sign-in ended up back at the form
         self.library_count: int | None = None
         self.engine: Engine | None = None
         self.state: State | None = None
@@ -99,7 +100,7 @@ class App:
             raise ValueError("Enter both your Apple ID (usually your email address) and your password.")
         if self.icloud:
             self.icloud.close()
-        self.icloud = ICloud()
+        self.icloud, self.icloud_error = ICloud(), ""
         result = self.icloud.sign_in(apple_id.strip(), password)
         if result == "ok":
             self._signed_in()
@@ -112,8 +113,21 @@ class App:
             raise ValueError("Sign in first.")
         if not self.icloud.verify_code(code):
             return False
-        self._signed_in()
+        try:
+            self._signed_in()
+        except ICloudError as e:
+            # The code worked but iCloud Photos didn't open. The code is used up now, so
+            # don't leave the page asking for it: go back to the sign-in form and say why.
+            self.restart_icloud()
+            self.icloud_error = str(e)
+            raise
         return True
+
+    def restart_icloud(self) -> None:
+        """Back to the Apple ID form, e.g. to get a new code. Signing in again sends one."""
+        if self.icloud:
+            self.icloud.close()
+        self.icloud, self.icloud_status, self.icloud_error = None, "signed_out", ""
 
     def _signed_in(self) -> None:
         assert self.icloud is not None
@@ -171,7 +185,7 @@ class App:
             self.state.close()
         with RUN_LOCK:
             self._release_run()
-        self.icloud_status = "signed_out"
+        self.icloud_status, self.icloud_error = "signed_out", ""
 
     # ---------- view ----------
     def snapshot(self, my_runs: set[str] | None = None) -> dict:
@@ -198,7 +212,8 @@ class App:
             "icloud": {"status": self.icloud_status,
                        "apple_id": self.icloud.apple_id if self.icloud else None,
                        "library": self.library_count,
-                       "delivery": self.icloud.delivery_method() if self.icloud else None},
+                       "delivery": self.icloud.delivery_method() if self.icloud else None,
+                       "error": self.icloud_error},
             "scope": vars(self.scope),
             "scanned": self.scanned,
             "busy": self.busy,
@@ -387,8 +402,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.dispatch(app, route, body)
             self._json(200, result if result is not None else {"ok": True})
         except (ImmichError, ICloudError, ValueError, RuntimeError) as e:
+            # Log what the person was shown, so a report like "it said Photos isn't
+            # available" can be checked in the logs. Never includes request bodies.
+            print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {route}: {e}", flush=True)
             self._json(400, {"error": str(e)})
         except Exception as e:  # pragma: no cover - last-resort guard
+            print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {route}: unexpected {e!r}", flush=True)
             self._json(500, {"error": f"Unexpected error: {e}"})
 
     def dispatch(self, app: App, route: str, b: dict):
@@ -397,6 +416,9 @@ class Handler(BaseHTTPRequestHandler):
                                       b.get("email", ""), b.get("password", ""))
         if route == "/api/icloud/signin":
             return {"result": app.sign_in(b.get("apple_id", ""), b.get("password", ""))}
+        if route == "/api/icloud/restart":
+            app.restart_icloud()
+            return {"ok": True}
         if route == "/api/icloud/code":
             if not app.code(str(b.get("code", ""))):
                 raise ValueError("That code didn't work. Check it and try again.")

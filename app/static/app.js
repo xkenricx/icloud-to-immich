@@ -127,7 +127,20 @@
     $("f-immich").querySelector("[data-err]").textContent = "";
   };
   $("immich-change").onclick = () => { editingImmich = true; render(); };
-  bindForm($("f-signin"), async (v) => { await api("/api/icloud/signin", v); $("f-signin").reset(); });
+  let lastAppleId = "";
+  bindForm($("f-signin"), async (v) => {
+    lastAppleId = (v.apple_id || "").trim();
+    await api("/api/icloud/signin", v);
+    $("f-signin").reset();
+  });
+  // Apple sends a new code on every sign-in, so "start over" is how you get one.
+  $("code-restart").onclick = () => act($("code-restart"), $("f-code").querySelector("[data-err]"), async () => {
+    await api("/api/icloud/restart", {});
+    $("f-code").reset();
+    $("f-signin").querySelector("[data-err]").textContent = "";
+    if (lastAppleId) $("f-signin").apple_id.value = lastAppleId;
+    setTimeout(() => $("f-signin").password.focus(), 50);
+  });
   bindForm($("f-code"), async (v) => { await api("/api/icloud/code", v); $("f-code").reset(); });
 
   // ---------- 3: what to move ----------
@@ -327,6 +340,11 @@
     const signinErr = $("f-signin").querySelector("[data-err]");
     if (S.icloud.status === "signed_out" && p.phase === "error" && /sign-in has expired/.test(p.message || "")) {
       if (!signinErr.textContent) signinErr.textContent = p.message;
+    }
+    // The code worked but iCloud Photos didn't open: the server sent us back here.
+    if (S.icloud.status === "signed_out" && S.icloud.error && !signinErr.textContent) {
+      signinErr.textContent = S.icloud.error;
+      if (lastAppleId && !$("f-signin").apple_id.value) $("f-signin").apple_id.value = lastAppleId;
     }
     show($("f-code"), S.icloud.status === "needs_2fa");
     show($("icloud-ok"), icloudDone);

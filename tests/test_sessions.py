@@ -118,6 +118,37 @@ class SharedServerTest(unittest.TestCase):
         self.assertEqual(self.call(other, "/api/state")[1]["past"], [])           # sees nothing
         self.assertEqual(self.call(other, "/api/state", runs="0" * 16)[1]["past"], [])
 
+    def test_photos_refused_after_a_good_code_goes_back_to_sign_in(self):
+        """A real run: the code worked, Apple refused Photos, and the page kept asking for
+        the used-up code with no way to get a new one."""
+        from app.icloud import ICloudError
+        sid = "refused-photos-session-0001"
+        self.assertEqual(self.call(sid, "/api/immich", {"url": "192.168.1.10:2283",
+                                                         "email": "dave@home", "password": "pw"})[0], 200)
+        self.call(sid, "/api/icloud/signin", {"apple_id": "dave@icloud.com", "password": "pw"})
+        with mock.patch.object(self.demo.DemoICloud, "check_photos_access",
+                               side_effect=ICloudError("Couldn't open iCloud Photos: Service Unavailable")):
+            code, body = self.call(sid, "/api/icloud/code", {"code": "123456"})
+        self.assertEqual(code, 400)
+        state = self.call(sid, "/api/state")[1]
+        self.assertEqual(state["icloud"]["status"], "signed_out")          # back at the Apple ID form
+        self.assertIn("Service Unavailable", state["icloud"]["error"])     # with the reason shown there
+        # signing in again works and clears the message
+        self.call(sid, "/api/icloud/signin", {"apple_id": "dave@icloud.com", "password": "pw"})
+        self.assertEqual(self.call(sid, "/api/icloud/code", {"code": "123456"})[0], 200)
+        state = self.call(sid, "/api/state")[1]
+        self.assertEqual((state["icloud"]["status"], state["icloud"]["error"]), ("signed_in", ""))
+        self.call(sid, "/api/quit", {})
+
+    def test_start_over_from_the_code_screen(self):
+        sid = "start-over-session-00000001"
+        self.call(sid, "/api/immich", {"url": "192.168.1.10:2283", "email": "erin@home", "password": "pw"})
+        self.call(sid, "/api/icloud/signin", {"apple_id": "erin@icloud.com", "password": "pw"})
+        self.assertEqual(self.call(sid, "/api/state")[1]["icloud"]["status"], "needs_2fa")
+        self.assertEqual(self.call(sid, "/api/icloud/restart", {})[0], 200)
+        self.assertEqual(self.call(sid, "/api/state")[1]["icloud"]["status"], "signed_out")
+        self.call(sid, "/api/quit", {})
+
     def test_wrong_immich_password_is_explained(self):
         code, r = self.call("g" * 32, "/api/immich", {"url": "192.168.1.10:2283",
                                                        "email": "x@home", "password": "wrong"})
