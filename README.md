@@ -320,13 +320,25 @@ you the original files and their details. See [docs/google-photos.md](docs/googl
      fine. The app only reads them. Like any file the app reads, they need to be readable
      by everyone on the server, which they usually are.
 4. **In the app, choose Google Photos in step 2**, pick your export, and carry on as
-   usual: choose what to move, then copy. Albums are recreated, favorites and archived
-   photos carry over, iPhone Live Photos keep their motion, and edited photos keep their
-   original. Captions you wrote in Google Photos, and locations Google added to photos
-   that had none, come along too (this needs Immich 2.4 or newer).
+   usual: choose what to move, then copy.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="docs/images/2-google-export-dark.png">
+     <img src="docs/images/2-google-export-light.png" width="600" alt="Step 2 with Google Photos chosen: the app found a Takeout export in the Downloads folder, 3 zip files, 112.4 GB, exported Dec 1, 2026, with a Use this folder button">
+   </picture>
+
+   Albums are recreated, favorites and archived photos carry over, iPhone Live Photos
+   keep their motion, and edited photos keep their original. Captions you wrote in
+   Google Photos, and locations Google added to photos that had none, come along too
+   (this needs Immich 2.4 or newer).
 5. **Free up space by hand (optional).** Step 5 shows which **months** are safe to
    delete: every photo from that month is confirmed in Immich. It then shows how to
    delete a month in Google Photos and empty the trash.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="docs/images/5-google-months-dark.png">
+     <img src="docs/images/5-google-months-light.png" width="600" alt="Step 5 for Google Photos: months from 2022 to 2024 shown as chips, 33 of 36 marked safe to delete in green, with steps for deleting a month in Google Photos and a warning about photos added after the export">
+   </picture>
 
 Good to know:
 

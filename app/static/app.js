@@ -196,13 +196,18 @@
     const months = res.months || [], safe = months.filter((m) => m.safe);
     const years = {};
     months.forEach((m) => { (years[m.month.slice(0, 4)] = years[m.month.slice(0, 4)] || []).push(m); });
+    // A month can be fully copied but still wait: a photo from the very end of the month
+    // next to it isn't in Immich yet, and Google may show that photo in this month.
+    const waiting = months.filter((m) => !m.safe && m.in_immich === m.total && !res.undated_pending);
     $("months-list").innerHTML = Object.keys(years).sort().reverse().map((y) =>
       `<div class="year"><b>${y}</b>` + years[y].map((m) => {
         const name = MONTH_NAMES[Number(m.month.slice(5)) - 1];
+        const full = m.in_immich === m.total;
         const tip = m.safe ? `${name} ${y}: all ${num(m.total)} in Immich, safe to delete`
-          : `${name} ${y}: ${num(m.in_immich)} of ${num(m.total)} in Immich, not yet`;
-        return `<span class="m${m.safe ? " safe" : ""}" title="${tip}">${m.safe ? "✓ " : ""}${name.slice(0, 3)}` +
-          `${m.safe ? "" : ` ${num(m.in_immich)}/${num(m.total)}`}</span>`;
+          : full ? `${name} ${y}: all ${num(m.total)} in Immich, but the month next to it isn't finished yet`
+            : `${name} ${y}: ${num(m.in_immich)} of ${num(m.total)} in Immich, not yet`;
+        const label = m.safe ? "" : full ? " · waiting" : ` ${num(m.in_immich)}/${num(m.total)}`;
+        return `<span class="m${m.safe ? " safe" : ""}" title="${tip}">${m.safe ? "✓ " : ""}${name.slice(0, 3)}${label}</span>`;
       }).join("") + "</div>").join("");
     const undated = res.undated_pending
       ? ` <b>${num(res.undated_pending)}</b> photo${res.undated_pending === 1 ? "" : "s"} in the export ` +
@@ -214,7 +219,9 @@
       : safe.length === months.length
         ? `All ${num(months.length)} months are safe to delete in Google Photos.`
         : `<b>${num(safe.length)}</b> of ${num(months.length)} months are safe to delete in Google Photos (marked ✓, in green). ` +
-          "The others still have photos that aren't confirmed in Immich: copy them in step 4 first.") + undated;
+          "The others still have photos that aren't confirmed in Immich: copy them in step 4 first.") + undated +
+      (waiting.length ? " A month marked <b>waiting</b> is fully copied, but the month next to it isn't yet, and photos " +
+        "from the very start or end of a month can show up in the month next to it in Google Photos." : "");
     const when = res.exported ? `on ${niceDate(res.exported)}` : "";
     $("months-warn").innerHTML = `<b>Before you delete:</b> this export was made ${when || "some time ago"}. ` +
       "Photos you added to Google Photos after that aren't in Immich, even ones from an older month. " +
