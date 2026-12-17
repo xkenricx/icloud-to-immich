@@ -62,6 +62,8 @@ It's a fair question to ask of any app. Here's what this one does:
   or telemetry.
 - **Your Apple password is never saved.** It's held in memory just long enough to sign
   in. Apple's sign-in cookies live in a temporary folder that's deleted when you finish.
+- **Other people on your network can't use it.** The page only works with its access
+  key, and each person's browser gets its own private session.
 - **It's open source** (MIT). Every line is in this repository, and the downloads are
   built from it by GitHub Actions, in public.
 - **Security reports are welcome**, privately. See [SECURITY.md](SECURITY.md).
@@ -311,6 +313,39 @@ old "two-step verification".
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and
 describe what you see. For security problems, see [SECURITY.md](SECURITY.md).
+
+## FAQ
+
+**Is this a backup or a sync?**
+No, it's for moving your library out of iCloud, once (you can run it again later to
+pick up new photos). For a nightly backup that keeps running, use
+[icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader).
+
+**I already imported my photos with immich-go or icloudpd. Can I still use this to
+free up iCloud?**
+Yes. Photos that are already in Immich as exact copies are checked, not uploaded again,
+and can then be freed in step 5. Each one is still downloaded from iCloud once to check
+it, so it takes about as long as a normal copy.
+
+**Why does it download photos that are already in Immich?**
+Apple doesn't give out a checksum Immich can compare with. Downloading each file is the
+only way to prove the copy in Immich is exact before anything is deleted from iCloud.
+
+**Does it ever delete anything from Immich?**
+No. It only adds to Immich. The only thing it can delete is the iCloud copy of photos
+it has confirmed are in Immich, and only in step 5, after you type `DELETE`.
+
+**Some photos won't verify. Are they lost?**
+No. Anything that isn't confirmed stays in iCloud and is never deleted. The usual
+causes are photos in Immich's trash or Locked Folder: see
+[Common problems](#common-problems).
+
+**Can I put it on the internet?**
+Please don't. It's protected by its access key, but it's meant for your home network,
+like most self-hosted tools that handle passwords.
+
+**Google Photos?**
+In progress, through Google Takeout. See [docs/google-photos.md](docs/google-photos.md).
 
 ## API key permissions
 

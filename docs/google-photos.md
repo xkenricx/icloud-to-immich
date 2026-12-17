@@ -129,6 +129,28 @@ they'd arrive as near-duplicate copies (Immich's duplicate finder can clean thos
 up). The wizard should say this before a Google import when the person has already
 imported from iCloud.
 
+## What "verified" means for Google
+
+For iCloud, the check proves Immich holds a byte-for-byte copy of the original. For
+Google, it proves Immich holds a byte-for-byte copy of **what Google exported**. That
+is the original only if the account kept originals. With Storage saver, Google
+already re-compressed the files, and no tool can get the originals back. So the
+wizard and README must say "exact copies of what Google gave you", never "your
+originals". (Files from shared-album links are re-encoded too, which is why tools
+that read those links can't match checksums with originals.)
+
+## Other Google → Immich tools (December 2026)
+
+- **immich-go**: command line, imports Takeout archives. Powerful, but technical.
+- **gPhotos2Immich**: syncs Google Photos *shared albums* into Immich on a schedule
+  by reading share links, with an experimental private-album import through a browser
+  session. Popular (about 45k Docker downloads), which shows the demand. AGPL-licensed,
+  so no code from it here, only ideas.
+
+This app's place: a **guided, one-time move of a whole library** from Takeout, with
+every file verified and a guided cleanup in Google Photos afterwards. That's the same
+"move out, not sync" job as the iCloud mode, for people who won't use a command line.
+
 ## Still to decide
 
 - Whether to set GPS, description and date in Immich from the sidecar when the file
