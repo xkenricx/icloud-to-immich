@@ -471,6 +471,8 @@
       ? "Signs you out of Immich and iCloud in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed (never in the middle of a copy)."
       : "Signs you out of iCloud, deletes the temporary sign-in data and closes the app. Your progress is saved: open the app again any time and it carries on where it left off.";
     if (!$("quit").hidden) $("quit").textContent = server ? "Sign out" : "Sign out and close";
+    // Only once something has actually been copied, never during sign-in or a copy.
+    show($("tip"), !!sum && sum.verified + sum.deleted > 0 && !running);
     $("bye").innerHTML = server
       ? "<b>Signed out.</b> "
       : "<b>All done.</b> You can close this tab.";

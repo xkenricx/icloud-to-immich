@@ -316,6 +316,12 @@ and to your Immich. Nothing is sent to the developer or anyone else. It only sav
 small progress file (photo IDs, file names, sizes and checksums: no photos and no
 passwords) so a paused copy can carry on.
 
+## Support
+
+The app is free and always will be. If it saved you time, you can
+[leave a tip on Ko-fi](https://ko-fi.com/xkendox). Tips help pay for code signing, so the
+Windows and Mac downloads can stop showing security warnings.
+
 ## For developers
 
 See [BUILDING.md](BUILDING.md).
