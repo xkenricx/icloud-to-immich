@@ -143,6 +143,87 @@
   });
   bindForm($("f-code"), async (v) => { await api("/api/icloud/code", v); $("f-code").reset(); });
 
+  // ---------- 2: or Google Photos, from a Takeout export ----------
+  let sourceSynced = false;            // the server has been told this browser's last choice
+  let googleLooked = false, googleFound = null;
+  const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
+    "August", "September", "October", "November", "December"];
+  const niceDate = (isoDay) => isoDay
+    ? new Date(isoDay + "T12:00:00").toLocaleDateString([], { dateStyle: "medium" }) : "";
+
+  document.querySelectorAll("input[name=source]").forEach((r) => r.addEventListener("change", async () => {
+    store.set("i2i-source", r.value);
+    try { await api("/api/source", { kind: r.value }); await poll(); }
+    catch (x) { alert(x.message); }
+  }));
+
+  async function lookForGoogle() {
+    googleLooked = true;
+    try { googleFound = await api("/api/google/find", {}); } catch (_) { googleFound = { found: [] }; }
+    renderGoogleFound();
+  }
+  function renderGoogleFound() {
+    const box = $("google-found"), input = $("f-google").folder;
+    const found = (googleFound && googleFound.found) || [];
+    $("google-how").open = !found.length;     // the steps matter most before there's an export
+    if (!found.length) { box.innerHTML = ""; render(); return; }
+    const line = (f) => {
+      const what = f.unzipped ? "unzipped export"
+        : `${f.zips} zip file${f.zips === 1 ? "" : "s"}, ${size(f.bytes)}`;
+      return `<label class="choice"><input type="radio" name="gfolder" value="${escapeHtml(f.path)}">` +
+        `<span><b>${escapeHtml(f.path)}</b><small>${what}${f.exported ? `, exported ${escapeHtml(niceDate(f.exported))}` : ""}</small></span></label>`;
+    };
+    box.innerHTML = `<p>Found ${found.length === 1 ? "your export" : "these exports"}:</p>` + found.map(line).join("");
+    box.querySelectorAll("input[name=gfolder]").forEach((r) => r.addEventListener("change", () => { input.value = r.value; }));
+    if (found.length === 1) {
+      box.querySelector("input[name=gfolder]").checked = true;
+      if (!input.value) input.value = found[0].path;
+    }
+    render();
+  }
+  $("google-look").onclick = () => act($("google-look"), $("f-google").querySelector("[data-err]"), lookForGoogle);
+  bindForm($("f-google"), async (v) => { await api("/api/google/open", { folder: v.folder || "" }); });
+  $("google-change").onclick = () => act($("google-change"), null, async () => {
+    await api("/api/google/close", {});
+    googleLooked = false; monthsShown = false;
+  });
+
+  // ---------- 5 (Google): which months are safe to delete by hand ----------
+  let monthsShown = false, lastMonthsAt = null;
+  async function showMonths() {
+    const res = await api("/api/google/months", {});
+    monthsShown = true;
+    const months = res.months || [], safe = months.filter((m) => m.safe);
+    const years = {};
+    months.forEach((m) => { (years[m.month.slice(0, 4)] = years[m.month.slice(0, 4)] || []).push(m); });
+    $("months-list").innerHTML = Object.keys(years).sort().reverse().map((y) =>
+      `<div class="year"><b>${y}</b>` + years[y].map((m) => {
+        const name = MONTH_NAMES[Number(m.month.slice(5)) - 1];
+        const tip = m.safe ? `${name} ${y}: all ${num(m.total)} in Immich, safe to delete`
+          : `${name} ${y}: ${num(m.in_immich)} of ${num(m.total)} in Immich, not yet`;
+        return `<span class="m${m.safe ? " safe" : ""}" title="${tip}">${m.safe ? "✓ " : ""}${name.slice(0, 3)}` +
+          `${m.safe ? "" : ` ${num(m.in_immich)}/${num(m.total)}`}</span>`;
+      }).join("") + "</div>").join("");
+    const undated = res.undated_pending
+      ? ` <b>${num(res.undated_pending)}</b> photo${res.undated_pending === 1 ? "" : "s"} in the export ` +
+        `${res.undated_pending === 1 ? "has" : "have"} no date (Google didn't include ${res.undated_pending === 1 ? "its" : "their"} info file), ` +
+        "so they could belong to any month. Until they're in Immich too, no month is marked safe. Copy them in step 4 first."
+      : "";
+    $("months-summary").innerHTML = (!safe.length
+      ? (undated ? "No month is safe to delete yet." : "No month is fully confirmed in Immich yet. Copy your photos in step 4 first.")
+      : safe.length === months.length
+        ? `All ${num(months.length)} months are safe to delete in Google Photos.`
+        : `<b>${num(safe.length)}</b> of ${num(months.length)} months are safe to delete in Google Photos (marked ✓, in green). ` +
+          "The others still have photos that aren't confirmed in Immich: copy them in step 4 first.") + undated;
+    const when = res.exported ? `on ${niceDate(res.exported)}` : "";
+    $("months-warn").innerHTML = `<b>Before you delete:</b> this export was made ${when || "some time ago"}. ` +
+      "Photos you added to Google Photos after that aren't in Immich, even ones from an older month. " +
+      "Deleting in Google Photos also removes the photos from your phone's Google Photos app, from shared albums, " +
+      "and from anyone you share your library with (partner sharing).";
+    show($("months"), true);
+  }
+  $("months-show").onclick = () => act($("months-show"), $("months-err"), showMonths);
+
   // ---------- 3: what to move ----------
   function fillYears(first, last) {
     const y0 = Number((first || iso(new Date())).slice(0, 4));
@@ -277,7 +358,10 @@
     const job = p.job, running = S.busy;
 
     const immichDone = S.immich.connected && !editingImmich;
-    const icloudDone = S.icloud.status === "signed_in";
+    const google = S.source === "google";
+    const icloudDone = !google && S.icloud.status === "signed_in";
+    const googleDone = google && S.google.ready;
+    const sourceDone = icloudDone || googleDone;
     const scanned = S.scanned;
     const copyRunning = running && job === "transferring";
     const deleteRunning = running && job === "deleting";
@@ -285,29 +369,29 @@
     const copyComplete = sum && sum.in_scope > 0 && sum.pending === 0 && sum.failed === 0;
 
     // which step is highlighted
-    const ready = immichDone && icloudDone;
+    const ready = immichDone && sourceDone;
     const states = {
       "s-immich": immichDone ? "done" : "active",
-      "s-icloud": !immichDone ? "locked" : icloudDone ? "done" : "active",
+      "s-source": !immichDone ? "locked" : sourceDone ? "done" : "active",
       "s-library": !ready ? "locked" : !scanned ? "active" : anyVerified ? "done" : "active",
       "s-copy": !(ready && scanned) ? "locked" : copyComplete && !copyRunning ? "done" : "active",
       "s-delete": !(ready && anyVerified) || copyRunning ? "locked" : "active",
-      "s-finish": S.icloud.status === "signed_out" && !S.immich.connected ? "locked" : "",
+      "s-finish": !sourceDone && S.icloud.status === "signed_out" && !S.immich.connected ? "locked" : "",
     };
-    const order = ["s-immich", "s-icloud", "s-library", "s-copy", "s-delete"];
+    const order = ["s-immich", "s-source", "s-library", "s-copy", "s-delete"];
     const active = order.filter((id) => states[id] === "active").pop() || "s-finish";
     order.forEach((id) => { if (states[id] === "active" && id !== active) states[id] = ""; });
     Object.entries(states).forEach(([id, st]) => setStep(id, st));
     if (active !== lastActive) {
       lastActive = active;
       $(active).scrollIntoView({ behavior: "smooth", block: "nearest" });
-      const first = $(active).querySelector("input[type=email], input[name=url], input[name=code], input[name=api_key]");
+      const first = $(active).querySelector("input[type=email], input[name=url], input[name=code], input[name=api_key], input[name=folder]");
       if (first && !first.closest("[hidden]")) setTimeout(() => first.focus(), 300);
     }
 
-    // Welcome back: earlier progress, until iCloud is signed in again
+    // Welcome back: earlier progress, until the photos are connected again
     const past = (S.past || [])[0];
-    show($("welcome"), !!past && !icloudDone);
+    show($("welcome"), !!past && !sourceDone);
     if (past) {
       const when = new Date(past.when).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
       const who = past.account ? ` for ${escapeHtml(past.account)}` : "";
@@ -315,8 +399,15 @@
         `<b>${num(past.copied)}</b> photos and videos are already safely in Immich` +
         (past.remaining ? ` and <b>${num(past.remaining)}</b> haven't been copied yet.` : ", and nothing is left to copy.") +
         (past.freed ? ` ${num(past.freed)} have been freed from iCloud.` : "") +
-        ` Sign in below to carry on. Nothing will be copied twice.`;
+        ` Carry on below. Nothing will be copied twice.`;
     }
+
+    // Header and wording follow where the photos come from
+    $("title-src").textContent = google ? "Google Photos" : "iCloud";
+    document.title = google ? "Google Photos to Immich" : "iCloud to Immich";
+    $("lede").textContent = google
+      ? "Copy your Google Photos library into your own Immich server from a Google Takeout export, and check that every file arrived intact. Then see which months are safe to delete from Google Photos."
+      : "Copy your iCloud photos and videos into your own Immich server and check that every file arrived intact. Then, only if you want to, free up the space in iCloud and on your iPhone.";
 
     // 1 Immich: pre-fill the address (and email) so nobody retypes them
     if (!prefilled) {
@@ -334,8 +425,40 @@
       $("immich-desc").textContent = `Signed in to Immich at ${S.immich.url} as ${S.immich.user}`;
     }
 
-    // 2 iCloud
-    show($("f-signin"), S.icloud.status === "signed_out");
+    // 2 Where the photos are. This browser's last choice wins once, on the first load.
+    if (!sourceSynced) {
+      sourceSynced = true;
+      const want = store.get("i2i-source");
+      if ((want === "google" || want === "icloud") && want !== S.source && !sourceDone && !running) {
+        api("/api/source", { kind: want }).then(poll).catch(() => {});
+      }
+    }
+    document.querySelectorAll("input[name=source]").forEach((r) => { r.checked = r.value === S.source; });
+    show($("source-pick"), !sourceDone);
+    $("source-title").textContent = icloudDone ? "Sign in to iCloud" : googleDone ? "Your Google Photos export"
+      : "Where are your photos now?";
+    show($("src-icloud"), !google);
+    show($("src-google"), google);
+    if (google) {
+      show($("google-setup"), !googleDone);
+      show($("google-ok"), googleDone);
+      show($("google-old-immich"), S.immich.connected && !S.immich.keeps_info);
+      if (!googleDone && !googleLooked && immichDone) lookForGoogle();
+      const found = (googleFound && googleFound.found) || [];
+      $("google-where").textContent = server ? `, inside the folder mapped to ${S.google.root} in your compose file`
+        : " (your Downloads folder is fine)";
+      $("f-google").folder.placeholder = server ? `${S.google.root}/your-name` : "For example C:\\Users\\you\\Downloads";
+      $("google-hint").textContent = server
+        ? (found.length ? "" : `Nothing found in ${S.google.root} yet. Put the zip files there (a folder per person is fine), then click Look again.`)
+        : (found.length ? "" : "No Takeout zip files in your Downloads folder yet. If you saved them somewhere else, type that folder here.");
+      if (googleDone) {
+        const g = S.google;
+        const what = g.zips ? `${num(g.zips)} zip file${g.zips === 1 ? "" : "s"}` : "an unzipped export";
+        $("google-desc").textContent = `Using ${what} in ${g.folder}${g.exported ? `, exported ${niceDate(g.exported)}` : ""}: ` +
+          `${num(g.files)} photo and video files.`;
+      }
+    }
+    show($("f-signin"), !google && S.icloud.status === "signed_out");
     // Apple ended the sign-in during a copy: say so where they'll sign in again.
     const signinErr = $("f-signin").querySelector("[data-err]");
     if (S.icloud.status === "signed_out" && p.phase === "error" && /sign-in has expired/.test(p.message || "")) {
@@ -346,7 +469,7 @@
       signinErr.textContent = S.icloud.error;
       if (lastAppleId && !$("f-signin").apple_id.value) $("f-signin").apple_id.value = lastAppleId;
     }
-    show($("f-code"), S.icloud.status === "needs_2fa");
+    show($("f-code"), !google && S.icloud.status === "needs_2fa");
     show($("icloud-ok"), icloudDone);
     $("code-hint").innerHTML = S.icloud.delivery === "sms"
       ? "Apple sent a 6-digit code to your phone by text message. Type it below."
@@ -355,11 +478,12 @@
       $("icloud-desc").textContent = `Signed in as ${S.icloud.apple_id}. ${num(S.icloud.library)} photos and videos in iCloud.`;
     }
 
-    // 3 Library: read it automatically after every new iCloud sign-in. (Once per
-    // page load wasn't enough: signing in again on an already-open page after a
-    // server restart never started a scan, and the page sat on "Reading…".)
-    if (S.icloud.status === "signed_in" && lastIcloudStatus !== "signed_in") autoScanned = false;
-    lastIcloudStatus = S.icloud.status;
+    // 3 Library: read it automatically after every new sign-in or newly opened export.
+    // (Once per page load wasn't enough: signing in again on an already-open page after
+    // a server restart never started a scan, and the page sat on "Reading…".)
+    const connectedAs = icloudDone ? "icloud" : googleDone ? `google:${S.google.folder}` : null;
+    if (connectedAs && connectedAs !== lastIcloudStatus) autoScanned = false;
+    lastIcloudStatus = connectedAs;
     const scanning = running && job === "scanning";
     if (ready && !scanned && !running && !autoScanned) {
       autoScanned = true;
@@ -400,9 +524,12 @@
     }
 
     // 4 Copy
+    $("copy-what").textContent = google
+      ? "Nothing is deleted in this step. Each file is read from your Google export, uploaded to Immich, and checked to be an exact copy of what Google gave you. Live Photos keep their motion, edited photos keep the original underneath, albums are recreated, and captions and locations you added in Google Photos come along. Photos already in your Immich are checked, not uploaded again."
+      : "Nothing is deleted in this step. Each file is downloaded from iCloud, uploaded to Immich, and checked to be an exact copy. Live Photos keep their motion, edited photos keep the original underneath, and your albums are recreated. Photos that are already in your Immich (for example from immich-go) are checked, not uploaded again.";
     $("copy-note").textContent = server
       ? "You can close this page while it copies: it keeps going on your server. Come back to this address any time to see how it's doing."
-      : "Keep the iCloud to Immich window open, and your computer awake, until it finishes. If it stops, just start it again and it carries on where it left off.";
+      : `Keep the app's window open, and your computer awake, until it finishes. If it stops, just start it again and it carries on where it left off.`;
     const remaining = sum ? sum.pending + sum.failed : 0;
     show($("copy-start-row"), !copyRunning && scanned);
     $("copy-start").textContent = !sum ? "Start copying"
@@ -428,7 +555,7 @@
       let msg = `<span class="tick">✓</span> <b>${num(sum.verified + sum.deleted)}</b> of ${num(sum.in_scope)} are safely in Immich.`;
       const already = copyFinished ? (p.counts || {}).already : 0;
       if (already) msg += ` ${num(already)} of them were already there, so they were checked but not uploaded again.`;
-      if (sum.failed) msg += ` <span class="err">${num(sum.failed)} didn't copy.</span> They're still in iCloud, and you can try them again.`;
+      if (sum.failed) msg += ` <span class="err">${num(sum.failed)} didn't copy.</span> They're still in ${google ? "Google Photos" : "iCloud"}, and you can try them again.`;
       if (copyFinished && p.phase === "stopped") msg = `Paused. ${msg} Click the button above to carry on.`;
       if (copyFinished && p.phase === "error") msg = `<span class="err">${escapeHtml(p.message)}</span><br>${msg}`;
       $("copy-result").innerHTML = msg;
@@ -440,7 +567,15 @@
     $("fail-list").innerHTML = fails.map((f) =>
       `<li>${escapeHtml(f.filename)} (${(f.taken || "").slice(0, 10)}): ${escapeHtml(f.error || "")}</li>`).join("");
 
-    // 5 Delete
+    // 5 Delete: automatic for iCloud; for Google, a guide to deleting by hand
+    const handDelete = google || S.can_delete === false;
+    show($("del-google"), handDelete);
+    show($("del-icloud"), !handDelete);
+    $("months-show").disabled = !anyVerified || copyRunning;
+    if (handDelete && monthsShown && copyFinished && lastMonthsAt !== p.started) {
+      lastMonthsAt = p.started;                 // a copy just finished: refresh the months
+      showMonths().catch(() => {});
+    }
     show($("del-preview"), !deleteRunning);
     $("del-preview").disabled = !anyVerified || copyRunning || scopePending;
     show($("del-confirm"), !!deletePreview && !deleteRunning && deletePreview.count > 0);
@@ -468,8 +603,10 @@
 
     // 6 Finish
     $("finish-text").textContent = server
-      ? "Signs you out of Immich and iCloud in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed (never in the middle of a copy)."
-      : "Signs you out of iCloud, deletes the temporary sign-in data and closes the app. Your progress is saved: open the app again any time and it carries on where it left off.";
+      ? `Signs you out of Immich${google ? "" : " and iCloud"} in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed (never in the middle of a copy).`
+      : google
+        ? "Closes the app. Your progress is saved: open the app again any time and it carries on where it left off. Your Google export stays where it is."
+        : "Signs you out of iCloud, deletes the temporary sign-in data and closes the app. Your progress is saved: open the app again any time and it carries on where it left off.";
     if (!$("quit").hidden) $("quit").textContent = server ? "Sign out" : "Sign out and close";
     // Only once something has actually been copied, never during sign-in or a copy.
     show($("tip"), !!sum && sum.verified + sum.deleted > 0 && !running);

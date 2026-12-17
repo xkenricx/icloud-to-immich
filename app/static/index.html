@@ -9,8 +9,8 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <h1>iCloud <span class="arrow">→</span> Immich</h1>
-    <p class="lede">Copy your iCloud photos and videos into your own Immich server and check that every file arrived intact. Then, only if you want to, free up the space in iCloud and on your iPhone.</p>
+    <h1><span id="title-src">iCloud</span> <span class="arrow">→</span> Immich</h1>
+    <p class="lede" id="lede">Copy your iCloud photos and videos into your own Immich server and check that every file arrived intact. Then, only if you want to, free up the space in iCloud and on your iPhone.</p>
   </div>
 </header>
 
@@ -85,10 +85,49 @@
     </div>
   </section>
 
-  <!-- 2. iCloud -->
-  <section class="step" id="s-icloud" data-n="2">
-    <h2>Sign in to iCloud</h2>
+  <!-- 2. Where the photos are: iCloud, or a Google Takeout export -->
+  <section class="step" id="s-source" data-n="2">
+    <h2 id="source-title">Where are your photos now?</h2>
     <div class="body">
+      <fieldset class="choices two" id="source-pick">
+        <legend class="sr">Where your photos are now</legend>
+        <label class="choice"><input type="radio" name="source" value="icloud">
+          <span><b>iCloud</b><small>Photos from your iPhone, iPad or Mac</small></span></label>
+        <label class="choice"><input type="radio" name="source" value="google">
+          <span><b>Google Photos</b><small>From a Google Takeout export</small></span></label>
+      </fieldset>
+
+      <div id="src-google" hidden>
+        <div id="google-setup">
+          <details class="help" id="google-how">
+            <summary>How to get your Google Photos export</summary>
+            <ol>
+              <li>Go to <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a>, click <b>Deselect all</b>, then tick only <b>Google Photos</b>.</li>
+              <li>Leave <b>All photo albums included</b> as it is, then click <b>Next step</b>.</li>
+              <li>Choose <b>Send download link via email</b>, <b>Export once</b>, file type <b>.zip</b> and size <b>50 GB</b>, then click <b>Create export</b>.</li>
+              <li>Wait for Google's email. Most arrive the same day, but it can take a few days.</li>
+              <li>Download <b>every part</b> into one folder<span id="google-where"></span>.</li>
+            </ol>
+            <p class="fine">Good to know: Google's download links stop working after about 7 days, and each part can only be downloaded 5 times, so download them all soon after the email arrives. Google may ask for your password again for each part. Don't choose <b>Add to Drive</b>: it uses your Google storage.</p>
+          </details>
+          <div id="google-found"></div>
+          <form id="f-google" class="form">
+            <label>Folder with your Takeout zip files
+              <input name="folder" autocomplete="off" spellcheck="false">
+              <span class="hint" id="google-hint"></span>
+            </label>
+            <div class="row"><button class="primary" type="submit">Use this folder</button><button type="button" id="google-look">Look again</button><span class="err" data-err></span></div>
+          </form>
+          <p class="fine">Already moved from iCloud? Photos Google kept in original quality are recognized and skipped. If Google used <b>Storage saver</b>, those copies are smaller versions and arrive as near-duplicates, which Immich's duplicate finder can tidy up.</p>
+        </div>
+        <div class="ok-line" id="google-ok" hidden>
+          <span class="tick">✓</span> <span id="google-desc"></span>
+          <button class="link" id="google-change" type="button">Change</button>
+        </div>
+        <p class="warn" id="google-old-immich" hidden>Your Immich is older than version 2.4, so captions and locations that you added in Google Photos won't be copied. The photos themselves are. To keep them, update Immich before you copy.</p>
+      </div>
+
+      <div id="src-icloud">
       <form id="f-signin" class="form">
         <label>Apple ID
           <input name="apple_id" type="email" autocomplete="username" placeholder="Usually your email address" required>
@@ -108,6 +147,7 @@
         <button class="link" id="code-restart" type="button">No code, or it stopped working? Start over to get a new one</button>
       </form>
       <div class="ok-line" id="icloud-ok" hidden><span class="tick">✓</span> <span id="icloud-desc"></span></div>
+      </div>
     </div>
   </section>
 
@@ -158,7 +198,7 @@
   <section class="step" id="s-copy" data-n="4">
     <h2>Copy to Immich</h2>
     <div class="body">
-      <p class="fine">Nothing is deleted in this step. Each file is downloaded from iCloud, uploaded to Immich, and checked to be an exact copy. Live Photos keep their motion, edited photos keep the original underneath, and your albums are recreated. Photos that are already in your Immich (for example from immich-go) are checked, not uploaded again.</p>
+      <p class="fine" id="copy-what">Nothing is deleted in this step. Each file is downloaded from iCloud, uploaded to Immich, and checked to be an exact copy. Live Photos keep their motion, edited photos keep the original underneath, and your albums are recreated. Photos that are already in your Immich (for example from immich-go) are checked, not uploaded again.</p>
       <p class="note" id="copy-note"></p>
       <div class="row" id="copy-start-row"><button class="primary" id="copy-start" type="button">Start copying</button><span class="err" id="copy-err"></span></div>
       <div id="copy-run" hidden>
@@ -177,6 +217,26 @@
   <section class="step" id="s-delete" data-n="5">
     <h2>Free up space <span class="opt">optional</span></h2>
     <div class="body">
+      <!-- Google Photos: apps can't delete, so this guides deleting by hand, month by month -->
+      <div id="del-google" hidden>
+        <p>Google doesn't let apps delete photos, so you delete them yourself in Google Photos. This shows which months are <b>safe</b>: every photo from that month is confirmed in Immich.</p>
+        <p class="fine">Not sure yet? Skip this step. Your photos stay in Google Photos and in Immich, and you can come back to it any time.</p>
+        <div class="row"><button id="months-show" type="button">Show me which months are safe to delete</button><span class="err" id="months-err"></span></div>
+        <div id="months" hidden>
+          <p class="note" id="months-summary"></p>
+          <div class="months" id="months-list"></div>
+          <details class="help" open><summary>How to delete a month in Google Photos</summary>
+            <ol>
+              <li>On a computer, open <a href="https://photos.google.com" target="_blank" rel="noopener">photos.google.com</a> and scroll to the month.</li>
+              <li>Click the check mark on the first photo of the month. Scroll to its last photo, hold <b>Shift</b> and click that check mark too: everything in between is selected.</li>
+              <li>Click the trash icon, then <b>Move to trash</b>.</li>
+              <li>To get the space back now, open <b>Trash</b> and click <b>Empty trash</b>. Otherwise Google empties it after 60 days.</li>
+            </ol>
+          </details>
+          <p class="warn" id="months-warn"></p>
+        </div>
+      </div>
+      <div id="del-icloud">
       <p>This <b>deletes</b> the copied photos and videos from iCloud, which also removes them from your iPhone, iPad and Mac. Only items confirmed as exact copies in Immich can be deleted, and each one is checked again right before it goes.</p>
       <p class="fine">Not sure yet? Skip this step. Your photos stay in iCloud and in Immich, and you can come back to it any time.</p>
       <div class="row"><button id="del-preview" type="button">Show me what would be deleted</button><span class="err" id="del-err"></span></div>
@@ -196,6 +256,7 @@
         <div class="callout">
           <b>One more step to actually get the space back.</b> Deleted items wait in <b>Recently Deleted</b> for 30 days. On your iPhone, open <b>Photos</b>, scroll down to <b>Recently Deleted</b> (under Utilities), tap <b>Select</b>, then <b>Delete All</b>.
         </div>
+      </div>
       </div>
     </div>
   </section>

@@ -30,6 +30,7 @@ from .engine import Engine, Scope
 from .icloud import ICloud, ICloudError
 from .immich import Immich, ImmichError
 from .state import State, data_dir, past_runs
+from .takeout import TakeoutSource, find_exports
 
 IDLE_EXIT_SECONDS = 20 * 60        # a session with nobody watching and nothing running is signed out
 MAX_SESSIONS = 25                  # plenty for a household; stops runaway session creation
@@ -39,6 +40,11 @@ SID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 def static_dir() -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     return base / "app" / "static"
+
+
+def takeout_root() -> Path:
+    """Server mode: the folder mapped into the container for Google Takeout exports."""
+    return Path(os.environ.get("ICLOUD2IMMICH_TAKEOUT", "/takeout"))
 
 
 # One iCloud account can only be moved by one session at a time: two copies of
@@ -58,6 +64,9 @@ class App:
         self.icloud: ICloud | None = None
         self.icloud_status = "signed_out"   # signed_out | needs_2fa | signed_in
         self.icloud_error = ""              # why the last sign-in ended up back at the form
+        self.source_kind = "icloud"         # icloud | google: where the photos come from
+        self.google: TakeoutSource | None = None
+        self.google_info: dict | None = None
         self.library_count: int | None = None
         self.engine: Engine | None = None
         self.state: State | None = None
@@ -141,23 +150,105 @@ class App:
             self.icloud, self.icloud_status = None, "signed_out"
             raise
 
+    # ---------- Google Photos (a Takeout export) ----------
+    def set_source(self, kind: str) -> None:
+        if kind not in ("icloud", "google"):
+            raise ValueError("Unknown photo source.")
+        if self.busy:
+            raise ValueError("Wait for the current step to finish.")
+        if kind != self.source_kind:
+            self.source_kind = kind
+            self._drop_engine()
+            self._reset_engine()
+
+    def takeout_roots(self) -> list[Path]:
+        # Desktop: only Downloads, where a browser saves the zips. (Looking in more
+        # places would make macOS ask permission for each of them.)
+        return [takeout_root()] if self.mode == "server" else [Path.home() / "Downloads"]
+
+    def find_google(self) -> dict:
+        roots = self.takeout_roots()
+        return {"found": find_exports(roots), "roots": [str(r) for r in roots]}
+
+    def open_google(self, folder: str) -> dict:
+        if self.busy:
+            raise ValueError("Wait for the current step to finish.")
+        folder = folder.strip().strip('"').strip("'")
+        if not folder:
+            raise ValueError("Choose a folder, or type where your Takeout zip files are.")
+        path = Path(folder).expanduser()
+        if self.mode == "server":
+            # Only inside the folder mapped for exports: the page must never be able to
+            # read anything else in the container.
+            root = takeout_root().resolve()
+            real = (path if path.is_absolute() else root / path).resolve()
+            if real != root and root not in real.parents:
+                raise ValueError(f"On a server, the export has to be in the folder mapped to {takeout_root()} "
+                                 "(see the compose file). Put the zip files there, then try again.")
+            path = real
+        src = TakeoutSource(path)
+        try:
+            info = src.check()
+        except Exception:
+            src.close()
+            raise
+        if self.google:
+            self.google.close()
+        self.google, self.google_info, self.source_kind = src, info, "google"
+        try:
+            self._reset_engine()
+        except ValueError:
+            self.close_google()
+            raise
+        return info
+
+    def close_google(self) -> None:
+        if self.google:
+            self.google.close()
+        self.google, self.google_info = None, None
+        if self.source_kind == "google":
+            self._drop_engine()
+
+    def source(self):
+        """Whatever the photos come from right now, once it's connected."""
+        if self.source_kind == "google":
+            return self.google
+        return self.icloud if self.icloud and self.icloud_status == "signed_in" else None
+
+    def _drop_engine(self) -> None:
+        if self.state:
+            self.state.close()
+        with RUN_LOCK:
+            self._release_run()
+        self.engine, self.state, self.run_id, self.scanned = None, None, None, False
+
     def _reset_engine(self) -> None:
-        if not (self.immich and self.icloud and self.icloud_status == "signed_in"):
+        src = self.source()
+        if not (self.immich and src):
             return
-        state = State(self.icloud.apple_id or "", self.immich.url)
+        if src is self.google:
+            # One Google run per Immich account: item ids are stable across exports, so a
+            # later export (or scheduled export) carries on from the same progress.
+            who = (self.immich_info or {}).get("email") or (self.immich_info or {}).get("user") or ""
+            state = State(f"google|{who}", self.immich.url, label="your Google Photos export")
+            taken = ("This Google Photos export is already being moved to this Immich account in "
+                     "another browser. Use that browser, or sign out there first.")
+        else:
+            state = State(self.icloud.apple_id or "", self.immich.url)
+            taken = ("This iCloud account is already being moved in another browser. "
+                     "Use that browser, or sign out there first.")
         run_id = state.path.stem
         with RUN_LOCK:
             owner = RUN_OWNERS.get(run_id)
             if owner and owner != self.sid and owner in SESSIONS:
                 state.close()
-                raise ValueError("This iCloud account is already being moved in another browser. "
-                                 "Use that browser, or sign out there first.")
+                raise ValueError(taken)
             self._release_run()
             RUN_OWNERS[run_id] = self.sid
         if self.state:
             self.state.close()
         self.state, self.run_id = state, run_id
-        self.engine = Engine(self.icloud, self.immich, self.state)
+        self.engine = Engine(src, self.immich, self.state)
         self.scanned = False
 
     def _release_run(self) -> None:
@@ -166,7 +257,7 @@ class App:
 
     def need_engine(self) -> Engine:
         if not self.engine:
-            raise ValueError("Connect Immich and sign in to iCloud first.")
+            raise ValueError("Sign in to Immich and choose where your photos are first.")
         return self.engine
 
     @property
@@ -179,6 +270,8 @@ class App:
             self.engine.stop()
         if self.icloud:
             self.icloud.close()
+        if self.google:
+            self.google.close()
         if self.immich:
             self.immich.logout()
         if self.state:
@@ -186,6 +279,7 @@ class App:
         with RUN_LOCK:
             self._release_run()
         self.icloud_status, self.icloud_error = "signed_out", ""
+        self.google, self.google_info = None, None
 
     # ---------- view ----------
     def snapshot(self, my_runs: set[str] | None = None) -> dict:
@@ -197,7 +291,8 @@ class App:
         # Welcome back: desktop shows this computer's runs; a shared server only
         # the runs this browser took part in, so nobody sees anyone else's.
         past = []
-        if self.icloud_status != "signed_in":
+        src = self.source()
+        if not src:
             past = past_runs(None if self.mode == "desktop" else (my_runs or set()))
         out = {
             "version": __version__,
@@ -208,7 +303,12 @@ class App:
             "default_immich_url": os.environ.get("ICLOUD2IMMICH_IMMICH_URL", "").strip(),
             "immich": {"connected": bool(self.immich_info), **(self.immich_info or {}),
                        "url": self.immich.url if self.immich else None,
-                       "with_password": bool(self.immich and self.immich.signed_in_with_password)},
+                       "with_password": bool(self.immich and self.immich.signed_in_with_password),
+                       "keeps_info": bool(self.immich and getattr(self.immich, "keeps_api_metadata", False))},
+            "source": self.source_kind,
+            "can_delete": bool(src) and getattr(src, "can_delete", True),
+            "google": {"ready": bool(self.google), **(self.google_info or {}),
+                       "root": str(takeout_root()) if self.mode == "server" else None},
             "icloud": {"status": self.icloud_status,
                        "apple_id": self.icloud.apple_id if self.icloud else None,
                        "library": self.library_count,
@@ -278,7 +378,7 @@ def overview() -> dict:
     with SESSIONS_LOCK:
         apps = list(SESSIONS.values())
     return {"version": __version__, "sessions": len(apps),
-            "signed_in": sum(a.icloud_status == "signed_in" for a in apps),
+            "signed_in": sum(a.source() is not None for a in apps),   # iCloud signed in, or a Google export open
             "busy": sum(a.busy for a in apps)}
 
 
@@ -423,6 +523,18 @@ class Handler(BaseHTTPRequestHandler):
             if not app.code(str(b.get("code", ""))):
                 raise ValueError("That code didn't work. Check it and try again.")
             return {"result": "ok"}
+        if route == "/api/source":
+            app.set_source(str(b.get("kind", "")))
+            return {"ok": True}
+        if route == "/api/google/find":
+            return app.find_google()
+        if route == "/api/google/open":
+            return app.open_google(str(b.get("folder", "")))
+        if route == "/api/google/close":
+            app.close_google()
+            return {"ok": True}
+        if route == "/api/google/months":
+            return {**app.need_engine().months(), "exported": (app.google_info or {}).get("exported")}
         if route == "/api/scan":
             app.scanned = False
             app.need_engine().start_scan()

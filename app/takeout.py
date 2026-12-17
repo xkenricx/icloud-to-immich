@@ -36,6 +36,66 @@ EDITED_SUFFIXES = ("-edited", "-bearbeitet", "-modifié", "-modifie", "-editado"
 SIDECAR_TAIL = ".supplemental-metadata"
 DUP_JSON = re.compile(r"^(?P<base>.*?)\((?P<n>\d+)\)\.json$")    # IMG.jpg(1).json
 PHOTOS_ROOT = "Google Photos/"
+# Google names the parts takeout-20261216T181512Z-001.zip: the export's own timestamp.
+ZIP_NAME = re.compile(r"^takeout-(\d{8}T\d{6}Z)-\d+\.zip$", re.IGNORECASE)
+
+
+def _zip_parts(folder: Path) -> list[Path]:
+    try:
+        return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".zip")
+    except OSError:
+        return []
+
+
+def export_date(zips: list[Path]) -> datetime | None:
+    """When Google made the export: from the part names, else the newest zip's date."""
+    stamps = []
+    for z in zips:
+        m = ZIP_NAME.match(z.name)
+        if m:
+            try:
+                stamps.append(datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc))
+            except ValueError:
+                pass
+    if stamps:
+        return max(stamps)
+    try:
+        return max(datetime.fromtimestamp(z.stat().st_mtime, timezone.utc) for z in zips) if zips else None
+    except OSError:
+        return None
+
+
+def describe_folder(folder: Path) -> dict | None:
+    """A quick look (no zip is opened): is this a folder of Takeout zips, or an unzipped export?"""
+    zips = [z for z in _zip_parts(folder) if z.name.lower().startswith("takeout")]
+    unzipped = (folder / "Takeout" / "Google Photos").is_dir() or (folder / "Google Photos").is_dir()
+    if not zips and not unzipped:
+        return None
+    when = export_date(zips)
+    return {"path": str(folder), "name": folder.name or str(folder), "zips": len(zips),
+            "bytes": sum(z.stat().st_size for z in zips), "unzipped": unzipped and not zips,
+            "exported": when.date().isoformat() if when else None}
+
+
+def find_exports(roots: list[Path]) -> list[dict]:
+    """Folders holding a Google Takeout export: each root and the folders directly inside it."""
+    found, seen = [], set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            candidates = [root] + sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
+        except OSError:
+            continue
+        for folder in candidates:
+            key = str(folder.resolve())
+            if key in seen:
+                continue
+            seen.add(key)
+            info = describe_folder(folder)
+            if info:
+                found.append(info)
+    return found
 
 
 class TakeoutError(ICloudError):
@@ -109,11 +169,20 @@ class TakeoutSource:
         """Find the export; raises with a plain message if it isn't one."""
         if not self.folder.is_dir():
             raise TakeoutError(f"Can't find the folder {self.folder}. Check the path.")
+        if any(p.suffix.lower() in (".tgz", ".gz") for p in self.folder.iterdir() if p.is_file()) \
+                and not _zip_parts(self.folder):
+            raise TakeoutError("This export is in .tgz files, which this app can't read. Ask Google "
+                               "for a new export and choose the .zip file type.")
         self._index()
         if not self._entries:
             raise TakeoutError("No Google Photos export found here. Put the Takeout .zip files "
                                "(takeout-…-001.zip, -002.zip, …) in this folder, all parts together.")
-        return {"zips": self.report.zips, "files": sum(_is_media(k) for k in self._entries)}
+        zips = _zip_parts(self.folder)
+        when = export_date(zips)
+        return {"zips": self.report.zips, "files": sum(_is_media(k) for k in self._entries),
+                "bytes": sum(z.stat().st_size for z in zips),
+                "exported": when.date().isoformat() if when else None,
+                "folder": str(self.folder), "name": self.folder.name or str(self.folder)}
 
     def _add(self, path_in_export: str, entry: _Entry) -> None:
         i = path_in_export.find(PHOTOS_ROOT)
@@ -290,10 +359,13 @@ class TakeoutSource:
                     taken = datetime.fromtimestamp(int(ts), timezone.utc)
                 except (ValueError, OverflowError, OSError):
                     pass
-            if data.get("description"):
-                info["description"] = data["description"]
-            geo = data.get("geoData") or {}
-            if geo.get("latitude") or geo.get("longitude"):
+            if (data.get("description") or "").strip():
+                info["description"] = data["description"].strip()
+            # Google's location, only when the file itself has none (geoDataExif is what
+            # Google read from the file). A location in the file always wins.
+            geo, in_file = data.get("geoData") or {}, data.get("geoDataExif") or {}
+            if (geo.get("latitude") or geo.get("longitude")) \
+                    and not (in_file.get("latitude") or in_file.get("longitude")):
                 info["latitude"], info["longitude"] = geo.get("latitude"), geo.get("longitude")
         kind = "video" if ext.lower() in VIDEO_EXT else "image"
         item = Item(id=self._id_hint(m, data), filename=m.name, kind=kind, taken=taken, parts=parts,

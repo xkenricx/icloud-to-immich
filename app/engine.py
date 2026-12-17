@@ -25,6 +25,10 @@ ROLE_ORDER = {"live_video": 0, "original": 1, "edited": 2}
 MAX_FAILURES_IN_A_ROW = 10
 
 
+def _utc(when: datetime) -> datetime:
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
 @dataclass
 class Scope:
     mode: str = "all"            # all | older_than | range
@@ -202,6 +206,9 @@ class Engine:
                 shutil.rmtree(work, ignore_errors=True)
                 if p.counts["already"]:
                     p.note(f"{p.counts['already']} were already in Immich: checked, not uploaded again.")
+                if p.counts.get("info_skipped"):
+                    p.note(f"{p.counts['info_skipped']} captions or locations from Google weren't added: "
+                           "that needs Immich 2.4 or newer. The photos themselves are copied.")
             if not self._stop.is_set():
                 self.progress.phase = "albums"
                 self.sync_albums(scope)
@@ -213,6 +220,7 @@ class Engine:
         ids: dict[str, str] = {}
         visibility = "archive" if item.hidden else None
         handled = reused = 0
+        reused_roles: set[str] = set()
         for part in sorted(item.parts, key=lambda x: ROLE_ORDER[x.role]):
             row = self.state.part(item.id, part.role)
             if row is not None and row["verified"] and row["immich_id"]:
@@ -233,6 +241,7 @@ class Engine:
                     aid, status = existing, "existing"
                     self._adopt_existing(aid, part.role, item, ids)
                     reused += 1
+                    reused_roles.add(part.role)
                 elif part.role == "live_video":
                     aid, status = self.immich.upload(dest, part.filename, item.taken, visibility="hidden")
                 elif part.role == "original":
@@ -262,8 +271,73 @@ class Engine:
                 primary = ids["edited"]
             except ImmichError as e:
                 self.progress.note(f"{item.filename}: copied, but couldn't stack edit with original ({e})")
+        if handled:
+            primary_role = "edited" if primary == ids.get("edited") else "original"
+            self._apply_info(item, primary, fresh=primary_role not in reused_roles)
         self.state.set_status(item.id, "verified", None, primary_id=primary)
         return handled > 0 and reused == handled
+
+    def _apply_info(self, item: Item, asset_id: str, *, fresh: bool) -> None:
+        """Caption and location the source knows but the file may not (Google keeps them
+        in its info files). Only on Immich 2.4.0+, which locks values set this way so its
+        own metadata reading can't overwrite them. A photo that was already in Immich only
+        gets what it's missing, so nothing set in Immich is undone."""
+        info = item.info or {}
+        want: dict = {}
+        if info.get("description"):
+            want["description"] = info["description"]
+        if info.get("latitude") is not None and info.get("longitude") is not None:
+            want["latitude"], want["longitude"] = info["latitude"], info["longitude"]
+        if not want:
+            return
+        if not getattr(self.immich, "keeps_api_metadata", False):
+            self.progress.counts["info_skipped"] = self.progress.counts.get("info_skipped", 0) + 1
+            return
+        if not fresh:
+            exif = self.immich.asset(asset_id).get("exifInfo") or {}
+            if exif.get("description"):
+                want.pop("description", None)
+            if exif.get("latitude") is not None:
+                want.pop("latitude", None)
+                want.pop("longitude", None)
+        if want:
+            try:
+                self.immich.update_asset(asset_id, **want)
+            except ImmichError as e:
+                self.progress.note(f"{item.filename}: copied, but its caption or location wasn't added ({e})")
+
+    # ---------- months (for sources that can't delete, e.g. Google Photos) ----------
+    def months(self) -> dict:
+        """Per month: how many items the source has and how many are confirmed in Immich.
+
+        "safe" means every item in that month is confirmed, and so is every item within
+        14 hours of either end. Dates are UTC, but Google shows each photo in the time
+        zone it was taken in (up to 14 hours away), so a photo from late on the 31st can
+        sit in the next month here and in this month in Google Photos.
+
+        Items without a known date (a Takeout file with no info file is dated by the
+        export itself) could belong to any month in Google Photos, so no month is safe
+        until every one of them is confirmed."""
+        statuses = self.state.statuses()
+        done = lambda i: statuses.get(i.id) in ("verified", "deleted")  # noqa: E731
+        undated = [i for i in self.items if (i.info or {}).get("no_info_file")]
+        dated = [i for i in self.items if not (i.info or {}).get("no_info_file")]
+        undated_pending = sum(not done(i) for i in undated)
+        margin = timedelta(hours=14)
+        by: dict[str, dict] = {}
+        for i in dated:
+            m = by.setdefault(i.taken.strftime("%Y-%m"), {"total": 0, "in_immich": 0})
+            m["total"] += 1
+            m["in_immich"] += done(i)
+        out = []
+        for key in sorted(by):
+            y, mo = int(key[:4]), int(key[5:])
+            start = datetime(y, mo, 1, tzinfo=timezone.utc)
+            end = datetime(y + (mo == 12), mo % 12 + 1, 1, tzinfo=timezone.utc)
+            near = [i for i in dated if start - margin <= _utc(i.taken) < end + margin]
+            out.append({"month": key, **by[key],
+                        "safe": not undated_pending and all(done(i) for i in near)})
+        return {"months": out, "undated": len(undated), "undated_pending": undated_pending}
 
     def _adopt_existing(self, aid: str, role: str, item: Item, ids: dict[str, str]) -> None:
         """Bring a file that was already in Immich in line with iCloud, without undoing
