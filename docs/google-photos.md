@@ -13,14 +13,51 @@ A household with some iPhone users and some Google users can all use one app.
 
 ## Why Google Takeout (and not an API)
 
-Since **31 March 2025** the Google Photos Library API only lets an app read media
-**that app uploaded itself**. The read-everything scopes (`photoslibrary.readonly`,
-`photoslibrary`, `photoslibrary.sharing`) were removed. The replacement Picker API
-makes the user hand-pick items in a Google window, which isn't workable for a whole
-library. Google has also never offered an API to **delete** photos.
+Re-checked against Google's own documentation in **December 2026**. Takeout is the
+only official way to get a whole Google Photos library out, with originals and
+metadata.
 
-So the only practical way to get a whole library out is **Google Takeout**: Google
-packages the library into zip files the user downloads.
+| Route | Whole library? | Why it doesn't work for a verified move |
+|---|---|---|
+| **Library API** | No | Since 31 March 2025 an app can only list and read media **it uploaded itself**. The read-everything scopes (`photoslibrary.readonly`, `photoslibrary`, `photoslibrary.sharing`) were removed. |
+| **Picker API** | No | The person hand-picks items in a Google window, at most **2,000 per session**, with no "select all". Photo downloads have **location removed**, videos are **transcoded** (not the original bytes), and picked items carry no album, description or favorite. |
+| **Data Portability API** | No | Has **no Google Photos scope at all** (only Maps and Street View photos). Only for people in the EEA, UK and Switzerland, and needs app verification with a security assessment. |
+| **Google Drive** | No | Google Photos stopped syncing to Drive in 2019. |
+| **Google's "copy to another service"** | Partly | Only to Apple, Microsoft or Flickr. It drops the video part of Live/motion photos and the Locked Folder. Not a route into Immich. |
+| **Unofficial tools** (browser automation, private mobile or Takeout endpoints) | Sometimes | They drive a signed-in browser or reverse-engineered endpoints. Against Google's terms, can break any day, and would mean handling people's Google sessions. **Not used here.** |
+| **Google Takeout** | **Yes** | Original files plus a JSON info file per photo, in zips the person downloads. |
+
+Google has also never offered an API to **delete** photos, so "free up space" in
+Google is always a guided manual step.
+
+### Takeout facts the wizard must plan around
+
+From Google's "Download your Google data" help page (December 2026):
+
+- **Download links expire after about 7 days**, and **each archive can be downloaded
+  at most 5 times.** The walkthrough must say: download every part soon after the
+  email arrives.
+- Google may **ask for the password (and 2-step verification) again** when downloading,
+  "if you haven't recently". With several 50 GB parts, people may be asked more than
+  once. Say so up front, so it doesn't look like something went wrong.
+- Exports take **minutes to days**; most arrive the same day.
+- Choose **.zip** (the reader doesn't read .tgz) and **50 GB** parts (fewest files).
+- **"Add to Drive" counts against Google storage**, which is often exactly what's full
+  for someone leaving. Recommend the emailed link. Dropbox, OneDrive and Box are also
+  offered.
+- **Scheduled exports** (every 2 months for a year) include **only new and updated
+  photos** when Google Photos is the only product selected. Item ids are stable
+  across exports (see Verification and resume), so a household that keeps using
+  Google Photos for a while can bring each new export in later.
+- Photos that are partway through being deleted aren't included, and very recent
+  changes may be missing.
+
+Sources: [Library API updates](https://developers.google.com/photos/support/updates),
+[Picker sessions reference](https://developers.google.com/photos/picker/reference/rest/v1/sessions),
+[Picker media items](https://developers.google.com/photos/picker/guides/media-items),
+[Data Portability API scopes](https://developers.google.com/data-portability/user-guide/scopes),
+[Download your Google data](https://support.google.com/accounts/answer/3024190),
+[Copy your photos to another service](https://support.google.com/accounts/answer/9666875).
 
 ## User flow
 
