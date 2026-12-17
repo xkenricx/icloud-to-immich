@@ -1,8 +1,8 @@
 # Google Photos as a source (design)
 
-Status: **in progress.** The Takeout reader is being built against Google's
-documented format and known quirks. It will be checked against a real Takeout
-before release.
+Status: **built in 0.2.0** (on the `google-photos` branch, not released yet). The
+reader was checked against one real Takeout (November 2026), and the whole flow runs in
+the real page against a demo export.
 
 ## Goal
 
@@ -79,9 +79,13 @@ Sources: [Library API updates](https://developers.google.com/photos/support/upda
 
 ### Giving the app the zips
 
-- **Windows / Mac:** choose the folder that holds the zips.
-- **Server (Docker):** a folder mounted into the container, for example a NAS share
-  at `/takeout`. The app lists what it finds there.
+- **Windows / Mac:** the app looks in **Downloads** (and the folders directly inside
+  it), or the person types the folder. Only Downloads, because looking in more places
+  makes macOS ask permission for each one.
+- **Server (Docker):** a folder mapped read-only to `/takeout` (`ICLOUD2IMMICH_TAKEOUT`),
+  for example a NAS share, with a folder per person if they like. The app lists exports
+  in it and in the folders directly inside it, and refuses any path outside it
+  (`../`, absolute paths elsewhere), so the page can never read other files.
 
 The zips are read in place. Nothing needs unzipping, and nothing is copied to the
 app's own disk except one file at a time while it's being uploaded.
@@ -188,10 +192,30 @@ This app's place: a **guided, one-time move of a whole library** from Takeout, w
 every file verified and a guided cleanup in Google Photos afterwards. That's the same
 "move out, not sync" job as the iCloud mode, for people who won't use a command line.
 
+## Captions, locations and dates from the info files
+
+- **Date:** every upload sends Google's `photoTakenTime` as the file date, so a photo
+  with no date of its own (screenshots, messaging apps) still lands on the right day.
+- **Caption:** Google's `description` is set on the photo in Immich.
+- **Location:** Google's `geoData` only when the file has none of its own
+  (`geoDataExif` empty). A location in the file always wins.
+- Both are set with `PUT /assets/{id}` only on **Immich 2.4.0+**. Since 2.4.0 Immich
+  locks a value set through the API, and its own metadata reading skips locked values
+  (`lockedProperties`, `lockedPropertiesBehavior: 'skip'` in `metadata.service.ts`), so
+  the background metadata job can't overwrite them. On older Immich they're skipped and
+  the log says how many.
+- A photo that was **already in Immich** only gets what it's missing, so nothing the
+  person set in Immich is undone.
+
+## Which months are safe
+
+A month is safe only when every photo in it is in Immich, **and** every photo within
+14 hours of either end: dates in the export are UTC, but Google Photos shows each photo
+in the time zone it was taken in, so a photo from late on the 31st can belong to either
+month. Photos with **no info file** are dated by the export itself, so they could belong
+to any month: until all of them are in Immich, **no month is marked safe**.
+
 ## Still to decide
 
-- Whether to set GPS, description and date in Immich from the sidecar when the file
-  lacks them (`PUT /assets/{id}` supports these). Plan: description and GPS yes;
-  date only when Immich found no date in the file.
 - A size limit for very large single zips on small servers. Reading in place
   streams, so memory isn't the issue, but slow disks are.
