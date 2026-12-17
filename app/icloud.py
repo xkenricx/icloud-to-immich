@@ -158,7 +158,10 @@ class ICloud:
                 "Protection is on, turn on 'Access iCloud Data on the Web' in Settings > [your name] "
                 "> iCloud on your iPhone, then sign in again.") from e
         except PyiCloudAPIResponseException as e:
-            raise ICloudError(f"Couldn't open iCloud Photos: {e}") from e
+            raise ICloudError(
+                f"Apple didn't open iCloud Photos this time ({e}). This often happens right after "
+                "a new sign-in and usually works on the next try: wait a minute, then sign in "
+                "again. Apple will send a new code.") from e
 
     # ---------- listing ----------
     def scan(self, progress: Callable[[int, int], None]) -> list[Item]:

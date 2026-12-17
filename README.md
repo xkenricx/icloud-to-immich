@@ -299,6 +299,8 @@ old "two-step verification".
 | **"…not 'localhost'"** | On a server, use your Immich server's network address (like `192.168.1.10:2283`) instead of `localhost`. |
 | **"Immich didn't accept that API key"** | Create a new API key in Immich and paste it again. Immich only shows a key once. Or sign in with your Immich email and password instead. |
 | **"Apple ID or password is wrong"** | Check them at [appleid.apple.com](https://appleid.apple.com). |
+| **"Apple didn't open iCloud Photos this time"** | Apple sometimes refuses right after a new sign-in. Wait a minute and sign in again (Apple sends a new code). It usually works on the second try. |
+| **The code doesn't work, or never arrived** | Click **Start over to get a new one** under the code box. Signing in again makes Apple send a new code. |
 | **"iCloud Photos can't be reached from the web"** | Turn on *Access iCloud Data on the Web* (see [What you'll need](#what-youll-need)). |
 | **It seems slow** | That's normal: it copies and checks one photo at a time, and Apple sets the download speed. See [How long will it take?](#how-long-will-it-take) |
 | **Some items "didn't copy"** | Click the button to try them again. They stay safely in iCloud until they copy. |
