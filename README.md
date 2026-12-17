@@ -211,6 +211,11 @@ while it copies.
    - **Edited photos** arrive with your edit on top and the untouched original underneath.
    - **Albums** are recreated with the same names.
    - **Favorites** stay favorites, and **hidden** photos go to Immich's Archive.
+   - **Already imported some of your library another way** (immich-go, icloudpd, Apple's
+     privacy export)? Photos that are already in Immich as exact copies are checked and
+     not uploaded again, and they can be freed from iCloud in step 5 like the rest. Each
+     one still has to be downloaded from iCloud once to check it. Anything that isn't an
+     exact copy is uploaded as usual.
 5. **Free up space (optional).** Deletes the copied photos from iCloud and your Apple
    devices. You see exactly how many first and type `DELETE` to confirm. Anything not
    confirmed as an exact copy in Immich is never deleted.
@@ -297,6 +302,7 @@ old "two-step verification".
 | **"iCloud Photos can't be reached from the web"** | Turn on *Access iCloud Data on the Web* (see [What you'll need](#what-youll-need)). |
 | **It seems slow** | That's normal: it copies and checks one photo at a time, and Apple sets the download speed. See [How long will it take?](#how-long-will-it-take) |
 | **Some items "didn't copy"** | Click the button to try them again. They stay safely in iCloud until they copy. |
+| **"…is in the Immich trash"** | That photo is already in Immich, but in its trash. In Immich, open **Trash** and **Restore** it (or empty it from the trash), then try again. |
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and
 describe what you see. For security problems, see [SECURITY.md](SECURITY.md).

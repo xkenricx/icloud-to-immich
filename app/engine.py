@@ -161,7 +161,7 @@ class Engine:
                     and self.state.status(i.id) not in ("verified", "deleted")]
             p = self.progress
             p.total, p.bytes_total = len(todo), sum(i.total_size for i in todo)
-            p.counts = {"verified": 0, "failed": 0}
+            p.counts = {"verified": 0, "failed": 0, "already": 0}
             p.note(f"Copying {len(todo)} items to Immich.")
             if hasattr(self.icloud, "on_status"):
                 self.icloud.on_status = lambda msg: setattr(p, "current", msg)
@@ -174,7 +174,8 @@ class Engine:
                         break
                     p.current = item.filename
                     try:
-                        self.transfer_item(item, work)
+                        if self.transfer_item(item, work):
+                            p.counts["already"] += 1
                         p.counts["verified"] += 1
                         in_a_row = 0
                     except ICloudSessionExpired:
@@ -199,26 +200,40 @@ class Engine:
                     p.sample()
             finally:
                 shutil.rmtree(work, ignore_errors=True)
+                if p.counts["already"]:
+                    p.note(f"{p.counts['already']} were already in Immich: checked, not uploaded again.")
             if not self._stop.is_set():
                 self.progress.phase = "albums"
                 self.sync_albums(scope)
         self._run("transferring", job)
 
-    def transfer_item(self, item: Item, work: Path) -> None:
+    def transfer_item(self, item: Item, work: Path) -> bool:
+        """Copy and verify every file of one item. Returns True when every file it had
+        to handle was already in Immich, so nothing was uploaded."""
         ids: dict[str, str] = {}
         visibility = "archive" if item.hidden else None
+        handled = reused = 0
         for part in sorted(item.parts, key=lambda x: ROLE_ORDER[x.role]):
             row = self.state.part(item.id, part.role)
             if row is not None and row["verified"] and row["immich_id"]:
                 ids[part.role] = row["immich_id"]
                 continue
+            handled += 1
             dest = work / f"{item.id[:16]}_{part.role}"
             try:
                 size, sha1 = self.icloud.download(item.id, part.role, dest)
                 if part.size and size != part.size:
                     raise ICloudError(f"Download of {part.filename} didn't match the size iCloud "
                                       f"reported ({size} vs {part.size} bytes).")
-                if part.role == "live_video":
+                # Already in Immich with exactly these bytes (e.g. imported earlier with
+                # immich-go or icloudpd)? Then use that copy instead of uploading again.
+                # The checksum is still verified below, so the delete rule is unchanged.
+                existing = self.immich.check_present([(part.role, sha1)]).get(part.role)
+                if existing:
+                    aid, status = existing, "existing"
+                    self._adopt_existing(aid, part.role, item, ids)
+                    reused += 1
+                elif part.role == "live_video":
                     aid, status = self.immich.upload(dest, part.filename, item.taken, visibility="hidden")
                 elif part.role == "original":
                     aid, status = self.immich.upload(
@@ -234,8 +249,10 @@ class Engine:
             ok = self.immich.verify(aid, sha1)
             self.state.set_part(item.id, part.role, sha1, aid, ok)
             if not ok:
-                raise ImmichError(f"Immich's copy of {part.filename} doesn't match iCloud's "
-                                  f"(or it is in the Immich trash).")
+                if self.immich.asset(aid).get("isTrashed"):
+                    raise ImmichError(f"{part.filename} is in the Immich trash. Restore it in Immich "
+                                      f"(Trash, then Restore) and try again, or empty it from the trash.")
+                raise ImmichError(f"Immich's copy of {part.filename} doesn't match iCloud's.")
             ids[part.role] = aid
 
         primary = ids["original"]
@@ -246,6 +263,24 @@ class Engine:
             except ImmichError as e:
                 self.progress.note(f"{item.filename}: copied, but couldn't stack edit with original ({e})")
         self.state.set_status(item.id, "verified", None, primary_id=primary)
+        return handled > 0 and reused == handled
+
+    def _adopt_existing(self, aid: str, role: str, item: Item, ids: dict[str, str]) -> None:
+        """Bring a file that was already in Immich in line with iCloud, without undoing
+        anything the person set in Immich: link a Live Photo only if it isn't linked yet,
+        and add (never remove) favorite and archive."""
+        if role == "live_video":
+            return
+        asset = self.immich.asset(aid)
+        changes: dict = {}
+        if role == "original" and "live_video" in ids and not asset.get("livePhotoVideoId"):
+            changes["livePhotoVideoId"] = ids["live_video"]
+        if item.favorite and not asset.get("isFavorite"):
+            changes["isFavorite"] = True
+        if item.hidden and asset.get("visibility", "timeline") == "timeline":
+            changes["visibility"] = "archive"
+        if changes:
+            self.immich.update_asset(aid, **changes)
 
     # ---------- albums ----------
     def sync_albums(self, scope: Scope) -> None:

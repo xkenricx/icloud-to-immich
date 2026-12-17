@@ -408,6 +408,8 @@
     show($("copy-result"), !!sum && !copyRunning && (copyFinished || sum.verified > 0));
     if (sum && !copyRunning) {
       let msg = `<span class="tick">✓</span> <b>${num(sum.verified + sum.deleted)}</b> of ${num(sum.in_scope)} are safely in Immich.`;
+      const already = copyFinished ? (p.counts || {}).already : 0;
+      if (already) msg += ` ${num(already)} of them were already there, so they were checked but not uploaded again.`;
       if (sum.failed) msg += ` <span class="err">${num(sum.failed)} didn't copy.</span> They're still in iCloud, and you can try them again.`;
       if (copyFinished && p.phase === "stopped") msg = `Paused. ${msg} Click the button above to carry on.`;
       if (copyFinished && p.phase === "error") msg = `<span class="err">${escapeHtml(p.message)}</span><br>${msg}`;

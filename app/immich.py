@@ -24,6 +24,10 @@ SSL_PROBLEM = ("Immich at {url} uses a security certificate this app doesn't tru
 class ImmichError(Exception):
     """Raised with a message that is safe to show the user as-is."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status       # the HTTP status, when Immich answered with an error
+
 
 def sha1_b64(sha1_hex: str) -> str:
     return base64.b64encode(bytes.fromhex(sha1_hex)).decode()
@@ -130,7 +134,7 @@ class Immich:
             raise ImmichError("That API key is missing permissions. In Immich, create a new API key "
                               "and leave every permission switched on.")
         if r.status_code >= 400:
-            raise ImmichError(f"Immich error {r.status_code} on {path}: {r.text[:200]}")
+            raise ImmichError(f"Immich error {r.status_code} on {path}: {r.text[:200]}", r.status_code)
         return r.json() if r.content else None
 
     # ---------- signing in with an Immich account ----------
@@ -241,7 +245,17 @@ class Immich:
         return out
 
     def link_live(self, image_id: str, video_id: str) -> None:
-        self._req("PUT", f"/assets/{image_id}", json={"livePhotoVideoId": video_id})
+        self.update_asset(image_id, livePhotoVideoId=video_id)
+
+    def update_asset(self, asset_id: str, **fields) -> None:
+        """Change fields such as isFavorite, visibility or livePhotoVideoId on one asset.
+        Immich 3.x takes PUT; its next major version moves this to PATCH, so fall back."""
+        try:
+            self._req("PUT", f"/assets/{asset_id}", json=fields)
+        except ImmichError as e:
+            if e.status not in (404, 405):
+                raise
+            self._req("PATCH", f"/assets/{asset_id}", json=fields)
 
     def stack(self, primary_id: str, other_id: str) -> None:
         self._req("POST", "/stacks", json={"assetIds": [primary_id, other_id]})

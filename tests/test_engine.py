@@ -58,9 +58,12 @@ class FakeImmich:
         self.by_sha = {}
         self.stacks, self.albums_ = [], {}
         self.flip_checksum = set()  # filenames Immich stores with different bytes
-        self.n = 0
+        self.n = 0                  # uploads that created a new asset
+        self.uploads = 0            # every upload call, including duplicates
+        self.updates = []           # (asset id, fields) from update_asset
 
     def upload(self, path, filename, taken, *, favorite=False, visibility=None, live_video_id=None):
+        self.uploads += 1
         sha = hashlib.sha1(path.read_bytes()).hexdigest()
         if filename in self.flip_checksum:
             sha = "0" * 40
@@ -69,9 +72,33 @@ class FakeImmich:
         self.n += 1
         aid = f"im{self.n}"
         self.assets[aid] = {"sha1": sha, "trashed": False, "live": live_video_id,
-                            "visibility": visibility}
+                            "visibility": visibility, "favorite": favorite}
         self.by_sha[sha] = aid
         return aid, "created"
+
+    def preload(self, data: bytes, **fields) -> str:
+        """An asset that was already in Immich before this app ran (e.g. via immich-go)."""
+        sha = hashlib.sha1(data).hexdigest()
+        aid = f"pre{len(self.assets)}"
+        self.assets[aid] = {"sha1": sha, "trashed": False, "live": None,
+                            "visibility": "timeline", "favorite": False, **fields}
+        self.by_sha[sha] = aid
+        return aid
+
+    def asset(self, aid):
+        a = self.assets[aid]
+        return {"id": aid, "isTrashed": a["trashed"], "livePhotoVideoId": a["live"],
+                "isFavorite": a["favorite"], "visibility": a["visibility"] or "timeline"}
+
+    def update_asset(self, aid, **fields):
+        self.updates.append((aid, fields))
+        a = self.assets[aid]
+        if "livePhotoVideoId" in fields:
+            a["live"] = fields["livePhotoVideoId"]
+        if "isFavorite" in fields:
+            a["favorite"] = fields["isFavorite"]
+        if "visibility" in fields:
+            a["visibility"] = fields["visibility"]
 
     def verify(self, aid, sha1):
         a = self.assets.get(aid)
@@ -305,3 +332,94 @@ class ChangedAfterCopyTest(unittest.TestCase):
         eng.start_scan(); wait(eng)                              # come back later, read again
         self.assertEqual({self.state.status("asset1"), self.state.status("asset2")}, {"verified"})
         self.assertEqual(len(eng.deletable(Scope())), 2)
+
+
+def icloud_bytes(item_id, role):
+    """The exact bytes FakeICloud.download returns for one file."""
+    return hashlib.md5(f"{item_id}:{role}".encode()).hexdigest()[:10].encode()
+
+
+class AlreadyInImmichTest(unittest.TestCase):
+    """Issue #1: libraries already imported another way (immich-go, icloudpd) are
+    checked against Immich and not uploaded again, and can still be freed safely."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = State("a@b.c", "http://x", path=Path(self.tmp.name) / "s.sqlite")
+
+    def tearDown(self):
+        self.state.close()
+        self.tmp.cleanup()
+
+    def make(self, items, preload=()):
+        ic, im = FakeICloud(items), FakeImmich()
+        pre = {}
+        for item_id, role, fields in preload:
+            pre[(item_id, role)] = im.preload(icloud_bytes(item_id, role), **fields)
+        eng = Engine(ic, im, self.state)
+        eng.start_scan(); wait(eng)
+        return eng, ic, im, pre
+
+    def test_everything_already_there_uploads_nothing_and_is_deletable(self):
+        eng, ic, im, pre = self.make(
+            [item(1), item(2, live=True)],
+            preload=[("asset1", "original", {}), ("asset2", "original", {}), ("asset2", "live_video", {})])
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(eng.progress.phase, "done", eng.progress.log)
+        self.assertEqual(im.uploads, 0)
+        self.assertEqual(eng.progress.counts["already"], 2)
+        self.assertTrue(any("already in Immich" in line for line in eng.progress.log))
+        self.assertEqual(self.state.part("asset1", "original")["immich_id"], pre[("asset1", "original")])
+        self.assertEqual(len(eng.deletable(Scope())), 2)
+        eng.start_delete(Scope(), 2); wait(eng)
+        self.assertEqual(sorted(ic.deleted), ["asset1", "asset2"])
+
+    def test_mixed_library_uploads_only_what_is_missing(self):
+        eng, ic, im, pre = self.make([item(1), item(2), item(3)], preload=[("asset2", "original", {})])
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(im.uploads, 2)
+        self.assertEqual(eng.progress.counts, {"verified": 3, "failed": 0, "already": 1})
+
+    def test_only_original_imported_uploads_just_the_edit_and_stacks(self):
+        eng, ic, im, pre = self.make([item(1, edited=True)], preload=[("asset1", "original", {})])
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(im.uploads, 1)
+        self.assertEqual(eng.progress.counts["already"], 0)      # something was uploaded
+        self.assertEqual(len(im.stacks), 1)
+        self.assertEqual(im.stacks[0][1], pre[("asset1", "original")])
+        self.assertEqual(len(eng.deletable(Scope())), 1)
+
+    def test_match_in_immich_trash_fails_with_a_clear_message_and_is_kept(self):
+        eng, ic, im, pre = self.make([item(1)], preload=[("asset1", "original", {"trashed": True})])
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(self.state.status("asset1"), "failed")
+        self.assertIn("immich trash", self.state.failures()[0]["error"].lower())
+        self.assertEqual(eng.deletable(Scope()), [])
+        self.assertEqual(ic.deleted, [])
+
+    def test_live_photo_already_linked_is_left_alone(self):
+        eng, ic, im, pre = self.make([item(1, live=True)], preload=[("asset1", "live_video", {})])
+        video = pre[("asset1", "live_video")]
+        im.preload(icloud_bytes("asset1", "original"), live=video)
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(im.updates, [])
+
+    def test_live_photo_not_linked_gets_linked(self):
+        eng, ic, im, pre = self.make([item(1, live=True)],
+                                     preload=[("asset1", "live_video", {}), ("asset1", "original", {})])
+        eng.start_transfer(Scope()); wait(eng)
+        image, video = pre[("asset1", "original")], pre[("asset1", "live_video")]
+        self.assertEqual(im.assets[image]["live"], video)
+
+    def test_favorite_and_hidden_are_added_never_removed(self):
+        fav_hidden = item(1); fav_hidden.favorite = True; fav_hidden.hidden = True
+        plain = item(2)
+        eng, ic, im, pre = self.make(
+            [fav_hidden, plain],
+            preload=[("asset1", "original", {}),
+                     ("asset2", "original", {"favorite": True, "visibility": "archive"})])
+        eng.start_transfer(Scope()); wait(eng)
+        a1, a2 = im.assets[pre[("asset1", "original")]], im.assets[pre[("asset2", "original")]]
+        self.assertEqual((a1["favorite"], a1["visibility"]), (True, "archive"))   # added
+        self.assertEqual((a2["favorite"], a2["visibility"]), (True, "archive"))   # not undone
+        self.assertEqual([u[0] for u in im.updates], [pre[("asset1", "original")]])
