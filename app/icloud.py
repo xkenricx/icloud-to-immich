@@ -25,6 +25,7 @@ from pyicloud.exceptions import (
     PyiCloudAuthRequiredException,
     PyiCloudFailedLoginException,
     PyiCloudServiceNotActivatedException,
+    PyiCloudServiceUnavailable,
 )
 from pyicloud.services.photos_cloudkit.mappers import build_photo_resource, record_field_value
 from pyicloud.services.photos_cloudkit.service import PhotoAsset
@@ -54,6 +55,38 @@ class ICloudSessionExpired(ICloudError):
 
 
 _AUTH_ERRORS = (PyiCloudAuthRequiredException, PyiCloud2FARequiredException)
+
+ADP_APPROVAL = ("If you use Advanced Data Protection, Apple asks once more on your iPhone, iPad or "
+                "Mac, right after the code, to allow access to your iCloud data on the web: tap "
+                "Allow within a minute.")
+
+
+def photos_refused_message(error: BaseException) -> str:
+    """Plain words for Apple refusing iCloud Photos after a sign-in.
+
+    With Advanced Data Protection, Apple needs a second approval on a trusted device
+    before a web session can read Photos (pyicloud's PCS consent step), and right after
+    "Access iCloud Data on the Web" is turned on, Apple can still be preparing the library.
+    Both surface as one generic "Photos service not available", with the reason inside."""
+    chain, cur = [], error
+    while cur is not None and len(chain) < 6:
+        chain.append(cur)
+        cur = cur.__cause__
+    reasons = [str(c) for c in chain if str(c)]
+    text = " ".join(reasons).lower()
+    if "not finished indexing" in text:
+        return ("Apple is still getting your photo library ready for the web. That happens after "
+                "'Access iCloud Data on the Web' is turned on, and can take a while for a big "
+                "library. Try again later.")
+    if any(isinstance(c, PyiCloudServiceNotActivatedException) for c in chain) \
+            and "indexing" not in text:
+        return ("iCloud Photos can't be reached from the web for this account. If Advanced Data "
+                "Protection is on, turn on 'Access iCloud Data on the Web' in Settings > [your "
+                "name] > iCloud on your iPhone, then sign in again.")
+    detail = f" ({reasons[-1]})" if reasons else ""
+    return (f"Apple didn't open iCloud Photos for this sign-in{detail}. {ADP_APPROVAL} Otherwise "
+            "wait a minute: it usually works on the next try. Sign in again, and Apple will send "
+            "a new code.")
 DOWNLOAD_TRIES = 3
 # Apple's signed download links stop working after about an hour. Re-read the
 # whole library (one pass: ~1 minute per 2,000 items) a little before that,
@@ -152,16 +185,10 @@ class ICloud:
         assert self.api is not None
         try:
             return len(self.api.photos.all)
-        except PyiCloudServiceNotActivatedException as e:
-            raise ICloudError(
-                "iCloud Photos can't be reached from the web for this account. If Advanced Data "
-                "Protection is on, turn on 'Access iCloud Data on the Web' in Settings > [your name] "
-                "> iCloud on your iPhone, then sign in again.") from e
-        except PyiCloudAPIResponseException as e:
-            raise ICloudError(
-                f"Apple didn't open iCloud Photos this time ({e}). This often happens right after "
-                "a new sign-in and usually works on the next try: wait a minute, then sign in "
-                "again. Apple will send a new code.") from e
+        except (PyiCloudServiceUnavailable, PyiCloudAPIResponseException) as e:
+            # pyicloud wraps the real reason (PyiCloudServiceUnavailable "Photos service not
+            # available" around e.g. "not finished indexing"), so look down the chain.
+            raise ICloudError(photos_refused_message(e)) from e
 
     # ---------- listing ----------
     def scan(self, progress: Callable[[int, int], None]) -> list[Item]:

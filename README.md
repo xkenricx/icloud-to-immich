@@ -105,7 +105,10 @@ Immich and never pass through anyone else's computer.
 
 > **If you use Advanced Data Protection** on your Apple account, turn on
 > **Access iCloud Data on the Web** first (iPhone: Settings → your name → iCloud).
-> Otherwise the app can't see your photos.
+> Otherwise the app can't see your photos. When you sign in, Apple then asks **once more**
+> on your iPhone, iPad or Mac, right after the 6-digit code, to allow access to your iCloud
+> data on the web: tap **Allow** within a minute. Right after you turn web access on, Apple
+> may need a while to get a big library ready; if the app says so, try again later.
 
 ### About the "access key" (the `#t=…` part of the link)
 
@@ -303,7 +306,8 @@ old "two-step verification".
 | **"…not 'localhost'"** | On a server, use your Immich server's network address (like `192.168.1.10:2283`) instead of `localhost`. |
 | **"Immich didn't accept that API key"** | Create a new API key in Immich and paste it again. Immich only shows a key once. Or sign in with your Immich email and password instead. |
 | **"Apple ID or password is wrong"** | Check them at [appleid.apple.com](https://appleid.apple.com). |
-| **"Apple didn't open iCloud Photos this time"** | Apple sometimes refuses right after a new sign-in. Wait a minute and sign in again (Apple sends a new code). It usually works on the second try. |
+| **"Apple didn't open iCloud Photos for this sign-in"** | With Advanced Data Protection, look for Apple's second prompt on your iPhone, iPad or Mac right after the code ("allow access to your iCloud data on the web") and tap **Allow** within a minute. Otherwise Apple sometimes just refuses right after a new sign-in: wait a minute and sign in again (Apple sends a new code). It usually works on the second try. |
+| **"Apple is still getting your photo library ready for the web"** | This happens after turning on *Access iCloud Data on the Web*. Apple prepares the library first, which can take a while for a big one. Try again later. |
 | **The code doesn't work, or never arrived** | Click **Start over to get a new one** under the code box. Signing in again makes Apple send a new code. |
 | **"iCloud Photos can't be reached from the web"** | Turn on *Access iCloud Data on the Web* (see [What you'll need](#what-youll-need)). |
 | **It seems slow** | That's normal: it copies and checks one photo at a time, and Apple sets the download speed. See [How long will it take?](#how-long-will-it-take) |
