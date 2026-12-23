@@ -115,6 +115,23 @@ class DemoImmich(FakeImmich):
         return {"version": "demo", "user": self.user, "email": f"{self.user.lower()}@example.com"}
 
 
+DemoImmich.keeps_api_metadata = True    # behaves like Immich 2.4+ for Google captions/locations
+
+
+def make_takeout() -> Path:
+    """A demo Google Takeout export, laid out like a server's /takeout with one folder per person."""
+    from test_takeout import build
+    root = Path(tempfile.mkdtemp(prefix="i2i-demo-takeout-"))
+    (root / "alex").mkdir()
+    build(root / "alex")
+    return root
+
+
+if not os.environ.get("ICLOUD2IMMICH_TAKEOUT"):
+    os.environ["ICLOUD2IMMICH_TAKEOUT"] = str(make_takeout())
+# Desktop mode looks in Downloads; the demo looks in its own export instead.
+server.App.takeout_roots = lambda self: [server.takeout_root()]
+
 server.ICloud = DemoICloud
 # Sizes in the fake library don't match the tiny fake files; skip the size check.
 server.Immich = DemoImmich

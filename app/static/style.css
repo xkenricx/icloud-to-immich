@@ -126,3 +126,17 @@ select {
   border-radius: 12px; padding: 14px 18px; margin: 16px 0; font-size: 15px; }
 
 a { color: var(--accent); }
+
+/* step 2: iCloud or Google Photos, side by side when there's room */
+.choices.two { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 14px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#google-found .choice { margin-bottom: 8px; }
+#google-found p { margin: 0 0 8px; }
+
+/* step 5 for Google Photos: months as chips, by year */
+.months { display: grid; gap: 10px; margin: 12px 0; }
+.months .year { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.months .year > b { width: 44px; font-variant-numeric: tabular-nums; }
+.months .m { font-size: 13px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--muted); font-variant-numeric: tabular-nums; }
+.months .m.safe { border-color: var(--ok); color: var(--ok); font-weight: 600; }

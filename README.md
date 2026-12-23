@@ -4,9 +4,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Runs on Docker, Windows, Mac](https://img.shields.io/badge/runs%20on-Docker%20%7C%20Windows%20%7C%20Mac-informational)
 
-Move your photos and videos from **iCloud** into your own **[Immich](https://immich.app)**
-photo server. Every file is checked to be an exact copy. Afterwards, only if you want
-to, the app can free up the space in iCloud and on your iPhone.
+Move your photos and videos from **iCloud** or **Google Photos** into your own
+**[Immich](https://immich.app)** photo server. Every file is checked to be an exact copy.
+Afterwards, only if you want to, the app frees up the space in iCloud and on your iPhone,
+or shows you which months are safe to delete from Google Photos.
 
 You don't need to be technical. You follow six steps on a web page, and each one tells
 you what to do.
@@ -37,6 +38,9 @@ does the whole move on one guided page:
   is skipped.
 - **One install for the whole household.** Everyone signs in to their own Immich and
   their own iCloud, privately, at the same time.
+- **Google Photos too.** Bring in a Google Takeout export the same way: every file
+  verified, albums, captions and locations kept, then a month-by-month guide to deleting
+  what's safely copied. See [Moving from Google Photos](#moving-from-google-photos).
 
 ### How it compares
 
@@ -101,7 +105,8 @@ Immich and never pass through anyone else's computer.
      Prefer a key that can only do what this app needs? See
      [API key permissions](#api-key-permissions).
 3. **Your Apple ID and password**, and your iPhone nearby for the 6-digit code Apple
-   sends.
+   sends. Or, for Google Photos, a **Google Takeout export** (see
+   [Moving from Google Photos](#moving-from-google-photos)).
 
 > **If you use Advanced Data Protection** on your Apple account, turn on
 > **Access iCloud Data on the Web** first (iPhone: Settings → your name → iCloud).
@@ -295,6 +300,65 @@ old "two-step verification".
 
 ---
 
+## Moving from Google Photos
+
+Google doesn't let apps read your whole library or delete photos, so Google Photos works
+from a **Google Takeout export**: zip files of your library that you download from
+Google. (We checked every other way in December 2026: Takeout is the only one that gives
+you the original files and their details. See [docs/google-photos.md](docs/google-photos.md).)
+
+1. **Ask Google for your export.** Go to [takeout.google.com](https://takeout.google.com),
+   click **Deselect all**, tick only **Google Photos**, then **Next step**. Choose **Send
+   download link via email**, **Export once**, file type **.zip** and size **50 GB**, and
+   click **Create export**.
+2. **Download every part** when Google's email arrives (usually the same day, sometimes a
+   few days later). Download them soon: the links stop working after about 7 days, and
+   each part can only be downloaded 5 times. Google may ask for your password again for
+   each part. Don't choose **Add to Drive**: it uses your Google storage.
+3. **Put the zips where the app can find them:**
+   - **Windows or Mac:** leave them in your **Downloads** folder, or type the folder you
+     saved them in.
+   - **On your server:** map the folder that holds them to `/takeout` in the compose file
+     (the line is already there, just remove the `#`). A folder per person inside it is
+     fine. The app only reads them. Like any file the app reads, they need to be readable
+     by everyone on the server, which they usually are.
+4. **In the app, choose Google Photos in step 2**, pick your export, and carry on as
+   usual: choose what to move, then copy.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="docs/images/2-google-export-dark.png">
+     <img src="docs/images/2-google-export-light.png" width="600" alt="Step 2 with Google Photos chosen: the app found a Takeout export in the Downloads folder, 3 zip files, 112.4 GB, exported Dec 1, 2026, with a Use this folder button">
+   </picture>
+
+   Albums are recreated, favorites and archived photos carry over, iPhone Live Photos
+   keep their motion, and edited photos keep their original. Captions you wrote in
+   Google Photos, and locations Google added to photos that had none, come along too
+   (this needs Immich 2.4 or newer).
+5. **Free up space by hand (optional).** Step 5 shows which **months** are safe to
+   delete: every photo from that month is confirmed in Immich. It then shows how to
+   delete a month in Google Photos and empty the trash.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="docs/images/5-google-months-dark.png">
+     <img src="docs/images/5-google-months-light.png" width="600" alt="Step 5 for Google Photos: months from 2022 to 2024 shown as chips, 33 of 36 marked safe to delete in green, with steps for deleting a month in Google Photos and a warning about photos added after the export">
+   </picture>
+
+Good to know:
+
+- **"Exact copy" means an exact copy of what Google exported.** If your account used
+  **Storage saver**, Google already shrank those photos, and no app can get the
+  originals back.
+- **Still using Google Photos for a while?** Takeout can also make **scheduled exports**
+  (every 2 months for a year) that contain only new photos when Google Photos is the
+  only product selected. Bring each one in the same way: what's already in Immich is
+  skipped.
+- **Not in a Takeout export:** shared albums, and other people's comments and likes.
+- **Already moved from iCloud?** Photos Google kept in original quality are recognized
+  and skipped. Storage saver copies arrive as near-duplicates, which Immich's duplicate
+  finder can tidy up.
+
+---
+
 ## Common problems
 
 | You see | What to do |
@@ -314,6 +378,11 @@ old "two-step verification".
 | **Some items "didn't copy"** | Click the button to try them again. They stay safely in iCloud until they copy. |
 | **"This photo is in your Immich Locked Folder"** | Immich won't let the app look at Locked Folder photos without your PIN, so the app can't confirm they're exact copies and will never delete them from iCloud. You have two options: **check them in Immich yourself and delete them from iCloud by hand**, or **move them out of the Locked Folder, click Try again, free up space in step 5, then move them back into the Locked Folder**. |
 | **"…is in the Immich trash"** | That photo is already in Immich, but in its trash. In Immich, open **Trash** and **Restore** it (or empty it from the trash), then try again. |
+| **Google Photos: "No Google Photos export found here"** | Put all the Takeout zip files (`takeout-…-001.zip`, `-002.zip`, …) in the folder, then try again. |
+| **Google Photos: "…isn't a complete zip file"** | That part is still downloading, or the download was cut off. Download it again from Google's email. |
+| **Google Photos: "…in .tgz files"** | The app reads .zip exports. Ask Google for a new export and choose **.zip**. |
+| **Google Photos: "On a server, the export has to be in the folder mapped to /takeout"** | Map the folder that holds your zips to `/takeout` in the compose file, restart the app, then pick it in step 2. |
+| **Google Photos: no month is marked safe** | Some photos aren't in Immich yet. Copy them in step 4 first. Photos with no date in the export could belong to any month, so they hold back every month until they're copied. |
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and
 describe what you see. For security problems, see [SECURITY.md](SECURITY.md).
@@ -349,7 +418,11 @@ Please don't. It's protected by its access key, but it's meant for your home net
 like most self-hosted tools that handle passwords.
 
 **Google Photos?**
-In progress, through Google Takeout. See [docs/google-photos.md](docs/google-photos.md).
+Yes, from a Google Takeout export. See [Moving from Google Photos](#moving-from-google-photos).
+
+**Why can't it delete from Google Photos for me?**
+Google doesn't offer apps any way to delete photos. Step 5 shows which months are safe
+and how to delete them in Google Photos yourself.
 
 ## API key permissions
 

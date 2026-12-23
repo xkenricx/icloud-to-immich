@@ -6,12 +6,13 @@
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.source="https://github.com/xkenricx/icloud-to-immich" \
-      org.opencontainers.image.description="Run-once wizard to move iCloud Photos into Immich" \
+      org.opencontainers.image.description="Wizard to move iCloud Photos or Google Photos into Immich" \
       org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    ICLOUD2IMMICH_DATA=/data
+    ICLOUD2IMMICH_DATA=/data \
+    ICLOUD2IMMICH_TAKEOUT=/takeout
 
 WORKDIR /opt/icloud-to-immich
 COPY requirements.txt .
@@ -20,7 +21,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY main.py .
 COPY app ./app
 
-RUN useradd --create-home --uid 10001 app && mkdir -p /data && chown app /data
+RUN useradd --create-home --uid 10001 app && mkdir -p /data /takeout && chown app /data
 USER app
 VOLUME ["/data"]
 EXPOSE 8080

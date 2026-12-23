@@ -204,8 +204,15 @@ class Immich:
                               "(2283 is the usual one; on TrueNAS it's often 30041).")
         version = self._req("GET", "/server/version")
         me = self._req("GET", "/users/me")
+        self.version = (int(version["major"]), int(version["minor"]), int(version["patch"]))
         return {"version": f"{version['major']}.{version['minor']}.{version['patch']}",
                 "user": me.get("name") or me.get("email"), "email": me.get("email")}
+
+    @property
+    def keeps_api_metadata(self) -> bool:
+        """Immich 2.4.0+ locks a description or location set through the API, so reading
+        the file's own metadata afterwards can't overwrite it. Older versions can."""
+        return getattr(self, "version", (0, 0, 0)) >= (2, 4, 0)
 
     # ---------- assets ----------
     def upload(self, path: Path, filename: str, taken: datetime, *, favorite: bool = False,

@@ -92,7 +92,10 @@ def data_dir() -> Path:
 
 
 class State:
-    def __init__(self, apple_id: str, immich_url: str, path: Path | None = None) -> None:
+    def __init__(self, apple_id: str, immich_url: str, path: Path | None = None,
+                 label: str | None = None) -> None:
+        """apple_id is the run's account key (for Google: "google|<Immich user>"); label,
+        when given, is shown in "welcome back" instead of the masked account."""
         if path is None:
             key = hashlib.sha256(f"{apple_id.lower()}|{immich_url.lower()}".encode()).hexdigest()[:16]
             runs = data_dir() / "runs"
@@ -105,7 +108,8 @@ class State:
         self.db.executescript(SCHEMA)
         # Only a masked hint of the account, for the "welcome back" message.
         self.db.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
-                            [("account", mask_email(apple_id)), ("immich", immich_url)])
+                            [("account", label if label is not None else mask_email(apple_id)),
+                             ("immich", immich_url)])
         self.db.commit()
 
     def _x(self, sql: str, args=()):

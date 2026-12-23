@@ -1,4 +1,5 @@
 # iCloud to Immich: run it on your server and use it whenever you like.
+# It moves photos from iCloud, or from a Google Photos (Takeout) export.
 #
 # Paste this into your server's "compose" / "stack" / "Install via YAML" screen
 # (Portainer, TrueNAS, Synology Container Manager, Unraid Compose Manager…),
@@ -17,6 +18,10 @@ services:
       - "8120:8080"      # open it at http://<your-server-address>:8120
     volumes:
       - data:/data       # keeps your progress and the access key between restarts
+      # Moving from Google Photos? Remove the # below and put the folder that holds your
+      # Google Takeout zip files before the colon (a folder per person inside it is fine).
+      # The app only reads them, so :ro (read-only) is enough.
+      # - /path/to/your/takeout:/takeout:ro
     # Optional settings: remove the # at the start of the lines you want.
     # environment:
     #   ICLOUD2IMMICH_IMMICH_URL: "http://192.168.1.10:2283"  # your Immich, filled in for everyone
