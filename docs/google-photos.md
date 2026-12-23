@@ -1,8 +1,9 @@
 # Google Photos as a source (design)
 
-Status: **built in 0.2.0** (on the `google-photos` branch, not released yet). The
-reader was checked against one real Takeout (November 2026), and the whole flow runs in
-the real page against a demo export.
+Status: **released in v0.2.0** (December 2026). The reader was checked against one real
+Takeout (November 2026), and the whole flow against real Immich 3.4.3 and 4.0.1 servers
+with a generated export (captions, locations, Live Photos, edits, albums, favorites and
+archive all correct after Immich's own metadata jobs).
 
 ## Goal
 
