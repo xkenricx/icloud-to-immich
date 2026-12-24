@@ -3,7 +3,10 @@
 Status: **released in v0.2.0** (December 2026). The reader was checked against one real
 Takeout (November 2026), and the whole flow against real Immich 3.4.3 and 4.0.1 servers
 with a generated export (captions, locations, Live Photos, edits, albums, favorites and
-archive all correct after Immich's own metadata jobs).
+archive all correct after Immich's own metadata jobs). **v0.3.0** added choosing the zips
+in the page (below), tested with a real 60-part, 81 GB export of about 25,000 photos:
+the whole export read, and thousands of photos copied into a real Immich, including
+pausing, closing the page and continuing.
 
 ## Goal
 
@@ -80,6 +83,23 @@ Sources: [Library API updates](https://developers.google.com/photos/support/upda
 
 ### Giving the app the zips
 
+- **Any setup, from v0.3.0: chosen in the page.** The person clicks **Choose your
+  Takeout files** (or drags them in), and the zips stay on their computer. The page
+  reads each zip's file list and Google's small info files with
+  [zip.js](https://github.com/gildas-lormeau/zip.js) (BSD-3-Clause, bundled in
+  `app/static/vendor`, Zip64 for big parts), and sends them up first. While copying,
+  the server asks for one photo at a time (`BrowserTakeout` in `app/takeout.py`), and
+  the page sends it in 8 MB pieces. The rest of the engine and verification is the same
+  as for a folder.
+  - A server page can't read the visitor's disk, and the File System Access API (which
+    could remember a folder) needs https. So after the page closes, the person chooses
+    the same files again and clicks Continue. The copy waits two minutes for the page,
+    then pauses like an expired iCloud sign-in, without marking anything as failed.
+  - A reload or a second tab hands the open requests to the newest page, and the old
+    page stops. A file nobody is sending is handed out again after 30 seconds, and out-of-order or
+    stranger pieces are refused.
+  - Uploading whole zips to the server first was rejected: it needs server disk the size
+    of the export.
 - **Windows / Mac:** the app looks in **Downloads** (and the folders directly inside
   it), or the person types the folder. Only Downloads, because looking in more places
   makes macOS ask permission for each one.

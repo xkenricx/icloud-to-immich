@@ -38,9 +38,10 @@ does the whole move on one guided page:
   is skipped.
 - **One install for the whole household.** Everyone signs in to their own Immich and
   their own iCloud, privately, at the same time.
-- **Google Photos too.** Bring in a Google Takeout export the same way: every file
-  verified, albums, captions and locations kept, then a month-by-month guide to deleting
-  what's safely copied. See [Moving from Google Photos](#moving-from-google-photos).
+- **Google Photos too.** Choose your Google Takeout zip files right where you downloaded
+  them, with nothing to copy to your server first. Every file is verified, albums,
+  captions and locations are kept, and a month-by-month guide shows what's safe to delete.
+  See [Moving from Google Photos](#moving-from-google-photos).
 
 ### How it compares
 
@@ -315,26 +316,36 @@ you the original files and their details. See [docs/google-photos.md](docs/googl
    few days later). Download them soon: the links stop working after about 7 days, and
    each part can only be downloaded 5 times. Google may ask for your password again for
    each part. Don't choose **Add to Drive**: it uses your Google storage.
-3. **Put the zips where the app can find them:**
-   - **Windows or Mac:** leave them in your **Downloads** folder, or type the folder you
-     saved them in.
-   - **On your server:** map the folder that holds them to `/takeout` in the compose file
-     (the line is already there, just remove the `#`). A folder per person inside it is
-     fine. The app only reads them. Like any file the app reads, they need to be readable
-     by everyone on the server, which they usually are.
-4. **In the app, choose Google Photos in step 2**, pick your export, and carry on as
-   usual: choose what to move, then copy.
+3. **In the app, choose Google Photos in step 2, then Choose your Takeout files.** Select
+   every part (`takeout-…-001.zip`, `-002.zip`, …) right where you downloaded them, or
+   drag them onto the page. **Nothing is copied to your server first:** the zips stay on
+   your computer, and the app reads each photo from them while it copies. Then carry on
+   as usual: choose what to move, then copy.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="docs/images/2-google-export-dark.png">
-     <img src="docs/images/2-google-export-light.png" width="600" alt="Step 2 with Google Photos chosen: the app found a Takeout export in the Downloads folder, 3 zip files, 112.4 GB, exported Dec 1, 2026, with a Use this folder button">
+     <img src="docs/images/2-google-export-light.png" width="600" alt="Step 2 with Google Photos chosen: a Choose your Takeout files button, with a note that the files stay on this computer and the app reads each photo from them while it copies">
    </picture>
+
+   Keep the page open, and the computer awake, until the copy finishes. If the page
+   closes, open it again, choose the same files, and click **Continue**: it picks up where
+   it left off, and nothing is copied twice.
 
    Albums are recreated, favorites and archived photos carry over, iPhone Live Photos
    keep their motion, and edited photos keep their original. Captions you wrote in
    Google Photos, and locations Google added to photos that had none, come along too
    (this needs Immich 2.4 or newer).
-5. **Free up space by hand (optional).** Step 5 shows which **months** are safe to
+
+   Rather have the copy keep going with the page closed? Put the zips in a folder the app
+   can read instead:
+   - **Windows or Mac app:** it finds them in your **Downloads** folder by itself, or type
+     the folder you saved them in.
+   - **On your server:** map the folder that holds them to `/takeout` in the compose file
+     (the line is already there, just remove the `#`), then open **Or use a folder on your
+     server** in step 2. A folder per person inside it is fine. The app only reads them.
+     Like any file the app reads, they need to be readable by everyone on the server,
+     which they usually are.
+4. **Free up space by hand (optional).** Step 5 shows which **months** are safe to
    delete: every photo from that month is confirmed in Immich. It then shows how to
    delete a month in Google Photos and empty the trash.
 
@@ -352,6 +363,11 @@ Good to know:
   (every 2 months for a year) that contain only new photos when Google Photos is the
   only product selected. Bring each one in the same way: what's already in Immich is
   skipped.
+- **Why step 3 shows fewer photos than there are files:** Google puts a second copy of
+  every album photo in that album's folder, and keeps a Live Photo's video and an edited
+  version as files of their own. Each photo is counted once, and step 3 says how the
+  numbers add up. Every photo and video type Immich accepts is copied, and anything else
+  in the export is named there, so nothing is skipped silently.
 - **Not in a Takeout export:** shared albums, and other people's comments and likes.
 - **Already moved from iCloud?** Photos Google kept in original quality are recognized
   and skipped. Storage saver copies arrive as near-duplicates, which Immich's duplicate
@@ -381,7 +397,9 @@ Good to know:
 | **Google Photos: "No Google Photos export found here"** | Put all the Takeout zip files (`takeout-…-001.zip`, `-002.zip`, …) in the folder, then try again. |
 | **Google Photos: "…isn't a complete zip file"** | That part is still downloading, or the download was cut off. Download it again from Google's email. |
 | **Google Photos: "…in .tgz files"** | The app reads .zip exports. Ask Google for a new export and choose **.zip**. |
-| **Google Photos: "On a server, the export has to be in the folder mapped to /takeout"** | Map the folder that holds your zips to `/takeout` in the compose file, restart the app, then pick it in step 2. |
+| **Google Photos: "On a server, the export has to be in the folder mapped to /takeout"** | Click **Choose your Takeout files** instead: the zips can stay on your computer. Or map the folder that holds them to `/takeout` in the compose file, restart the app, then pick it under **Or use a folder on your server**. |
+| **Google Photos: "Choose the same Takeout files again" or "Copying paused: the page sending your Takeout files… was closed"** | The page reads the zips from your computer, so a closed (or reopened) page has to be given them again. Choose the same files in step 2 and click **Continue**. Nothing that's already copied is copied again. |
+| **Google Photos: "Some parts look missing"** | Choose every part of the export together. Download any missing part from Google's email (the links last about 7 days). |
 | **Google Photos: no month is marked safe** | Some photos aren't in Immich yet. Copy them in step 4 first. Photos with no date in the export could belong to any month, so they hold back every month until they're copied. |
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and
@@ -419,6 +437,12 @@ like most self-hosted tools that handle passwords.
 
 **Google Photos?**
 Yes, from a Google Takeout export. See [Moving from Google Photos](#moving-from-google-photos).
+
+**Do I have to copy my Google export to the server first?**
+No. Choose the zip files in step 2 and they stay where they are: the page reads each
+photo from them while it copies, so keep it open until it's done. (You can still put
+them in the server's `/takeout` folder if you'd rather the copy keep going with the page
+closed.)
 
 **Why can't it delete from Google Photos for me?**
 Google doesn't offer apps any way to delete photos. Step 5 shows which months are safe
