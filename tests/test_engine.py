@@ -6,6 +6,7 @@ Run:  .venv\\Scripts\\python -m unittest discover -s tests
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import sys
 import tempfile
 import time
@@ -379,6 +380,44 @@ class AlreadyInImmichTest(unittest.TestCase):
         eng.start_transfer(Scope()); wait(eng)
         self.assertEqual(im.uploads, 2)
         self.assertEqual(eng.progress.counts, {"verified": 3, "failed": 0, "already": 1})
+
+    def test_summary_tells_copied_apart_from_already_there(self):
+        # The page shows "copied to Immich" next to "already in Immich", so it's clear
+        # when something really copies over.
+        eng, ic, im, pre = self.make([item(1), item(2), item(3, edited=True)],
+                                     preload=[("asset2", "original", {}), ("asset3", "original", {})])
+        eng.start_transfer(Scope()); wait(eng)
+        s = eng.summary(Scope())
+        # asset1 uploaded; asset2 found; asset3's edit uploaded (so it counts as copied)
+        self.assertEqual((s["verified"], s["copied"]), (3, 2))
+
+    def test_continue_counts_what_earlier_runs_did(self):
+        # After a pause (or a closed tab), the copy count carries on instead of restarting at 0.
+        eng, ic, im, pre = self.make([item(1), item(2), item(3)])
+        self.state.set_status("asset1", "verified")
+        eng.start_transfer(Scope()); wait(eng)
+        p = eng.progress
+        self.assertEqual((p.base_done, p.base_total, p.done, p.total), (1, 3, 2, 2))
+        self.assertEqual(p.base_bytes, eng.items[0].total_size)
+
+    def test_progress_saved_before_how_was_kept_counts_as_already_there(self):
+        # 0.2.x progress files have no "how" column: opening one adds it, and those items
+        # show as already in Immich.
+        path = Path(self.tmp.name) / "old.sqlite"
+        db = sqlite3.connect(path)
+        db.executescript("CREATE TABLE items (id TEXT PRIMARY KEY, filename TEXT, taken TEXT, kind TEXT, "
+                         "total_size INTEGER, status TEXT NOT NULL DEFAULT 'pending', error TEXT, "
+                         "primary_id TEXT, deleted_at TEXT);"
+                         "INSERT INTO items(id, status) VALUES ('old1', 'verified');")
+        db.commit(); db.close()
+        st = State("a@b.c", "http://x", path=path)
+        try:
+            self.assertEqual(st.copied_ids(), set())
+            st.set_how("old1", "already")
+            st.set_how("old1", "copied")            # an upload always wins
+            self.assertEqual(st.copied_ids(), {"old1"})
+        finally:
+            st.close()
 
     def test_only_original_imported_uploads_just_the_edit_and_stacks(self):
         eng, ic, im, pre = self.make([item(1, edited=True)], preload=[("asset1", "original", {})])

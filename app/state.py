@@ -19,7 +19,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY, filename TEXT, taken TEXT, kind TEXT, total_size INTEGER,
   status TEXT NOT NULL DEFAULT 'pending',   -- pending | verified | failed | deleted
-  error TEXT, primary_id TEXT, deleted_at TEXT
+  error TEXT, primary_id TEXT, deleted_at TEXT,
+  how TEXT                                   -- copied (this app uploaded it) | already (was in Immich)
 );
 CREATE TABLE IF NOT EXISTS parts (
   item_id TEXT, role TEXT, filename TEXT, size INTEGER, sha1 TEXT, immich_id TEXT,
@@ -114,6 +115,9 @@ class State:
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # Progress saved by 0.2.x has no "how"; those items count as already in Immich.
+        if "how" not in {r["name"] for r in self.db.execute("PRAGMA table_info(items)")}:
+            self.db.execute("ALTER TABLE items ADD COLUMN how TEXT")
         # Only a masked hint of the account, for the "welcome back" message.
         self.db.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
                             [("account", label if label is not None else mask_email(apple_id)),
@@ -164,6 +168,17 @@ class State:
 
     def statuses(self) -> dict[str, str]:
         return {r["id"]: r["status"] for r in self._q("SELECT id, status FROM items")}
+
+    def copied_ids(self) -> set[str]:
+        """Items this app uploaded (as opposed to ones found already in Immich)."""
+        return {r["id"] for r in self._q("SELECT id FROM items WHERE how='copied'")}
+
+    def set_how(self, item_id: str, how: str) -> None:
+        """'copied' sticks once any of the item's files was uploaded; 'already' only fills a blank."""
+        if how == "copied":
+            self._x("UPDATE items SET how='copied' WHERE id=?", (item_id,))
+        else:
+            self._x("UPDATE items SET how=? WHERE id=? AND how IS NULL", (how, item_id))
 
     def set_status(self, item_id: str, status: str, error: str | None = None,
                    primary_id: str | None = None) -> None:

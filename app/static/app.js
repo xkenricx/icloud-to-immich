@@ -748,7 +748,10 @@
         [num(sum.in_scope), "photos & videos"], [size(sum.bytes), "to copy"],
         [num(sum.live), "Live Photos"], [num(sum.edited), "edited"],
       ];
-      if (sum.verified) st.push([num(sum.verified), "already in Immich"]);
+      // Split, so it's clear when something really copies over: uploaded by this app,
+      // versus found already in Immich (checked, not uploaded again).
+      if (sum.copied) st.push([num(sum.copied), "copied to Immich"]);
+      if (sum.verified - (sum.copied || 0)) st.push([num(sum.verified - (sum.copied || 0)), "already in Immich"]);
       if (sum.deleted) st.push([num(sum.deleted), "freed from iCloud"]);
       $("stats").innerHTML = st.map(([a, b]) => `<div class="stat"><b>${a}</b><span>${b}</span></div>`).join("");
       $("stats").style.opacity = scopePending ? 0.45 : 1;
@@ -809,9 +812,17 @@
       // A fresh page (tab closed and reopened) has no files to send: say so here too,
       // or the copy just looks frozen.
       const waiting = fromThisComputer && !pageFiles && !albums;
-      $("copy-bar").style.width = `${albums ? 100 : pct(p.bytes_done, p.bytes_total)}%`;
-      $("copy-count").textContent = albums ? "Recreating your albums" : `${num(p.done)} of ${num(p.total)}`;
-      $("copy-bytes").textContent = `${size(p.bytes_done)} of ${size(p.bytes_total)}`;
+      // The whole choice, counting what earlier runs already did, so Continue carries on
+      // from where it was ("1,493 of 25,293") instead of starting again at 0.
+      const doneAll = (p.base_done || 0) + p.done, totalAll = p.base_total || p.total;
+      const bytesDone = (p.base_bytes || 0) + p.bytes_done, bytesAll = (p.base_bytes || 0) + p.bytes_total;
+      $("copy-bar").style.width = `${albums ? 100 : pct(bytesDone, bytesAll)}%`;
+      $("copy-count").textContent = albums ? "Recreating your albums" : `${num(doneAll)} of ${num(totalAll)}`;
+      $("copy-bytes").textContent = `${size(bytesDone)} of ${size(bytesAll)}`;
+      $("copy-split").textContent = sum
+        ? `${num(sum.copied || 0)} copied to Immich · ${num(sum.verified - (sum.copied || 0))} already in Immich` +
+          (sum.failed ? ` · ${num(sum.failed)} didn't copy` : "")
+        : "";
       const left = p.rate ? (p.bytes_total - p.bytes_done) / p.rate : 0;
       $("copy-eta").textContent = waiting ? "waiting for your files" : p.rate && left ? `about ${dur(left)} left` : "starting…";
       $("copy-current").textContent = waiting
@@ -822,8 +833,9 @@
     show($("copy-result"), !!sum && !copyRunning && (copyFinished || sum.verified > 0));
     if (sum && !copyRunning) {
       let msg = `<span class="tick">✓</span> <b>${num(sum.verified + sum.deleted)}</b> of ${num(sum.in_scope)} are safely in Immich.`;
-      const already = copyFinished ? (p.counts || {}).already : 0;
-      if (already) msg += ` ${num(already)} of them were already there, so they were checked but not uploaded again.`;
+      // Over every run, not just the last one, matching the tiles in step 3.
+      const copiedAll = sum.copied || 0, alreadyAll = sum.verified - copiedAll;
+      if (alreadyAll > 0) msg += ` ${num(copiedAll)} copied by this app, and ${num(alreadyAll)} ${alreadyAll === 1 ? "was" : "were"} already there, so ${alreadyAll === 1 ? "it was" : "they were"} checked but not uploaded again.`;
       if (sum.failed) msg += ` <span class="err">${num(sum.failed)} didn't copy.</span> They're still in ${google ? "Google Photos" : "iCloud"}, and you can try them again.`;
       if (copyFinished && p.phase === "stopped") msg = `Paused. ${msg} Click the button above to carry on.`;
       if (copyFinished && p.phase === "error") msg = `<span class="err">${escapeHtml(p.message)}</span><br>${msg}`;

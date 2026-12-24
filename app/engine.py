@@ -54,6 +54,11 @@ class Progress:
     total: int = 0
     bytes_done: int = 0
     bytes_total: int = 0
+    # Copying: what was already safely in Immich before this run, so the page can count
+    # the whole choice ("1,493 of 25,293") instead of restarting at 0 after Continue.
+    base_done: int = 0
+    base_total: int = 0
+    base_bytes: int = 0
     current: str = ""
     message: str = ""
     started: float = 0.0
@@ -138,6 +143,7 @@ class Engine:
         chosen = [i for i in self.items if scope.matches(i)]
         by = lambda s: [i for i in chosen if statuses.get(i.id, "pending") == s]  # noqa: E731
         albums = sorted({a for i in chosen for a in i.albums})
+        copied = self.state.copied_ids()
         return {
             "library": len(self.items),
             "in_scope": len(chosen),
@@ -148,6 +154,8 @@ class Engine:
             "edited": sum(1 for i in chosen if any(p.role == "edited" for p in i.parts)),
             "albums": albums,
             "verified": len(by("verified")),
+            # of those: uploaded by this app; the rest were already in Immich
+            "copied": sum(1 for i in by("verified") if i.id in copied),
             "failed": len(by("failed")),
             "deleted": len(by("deleted")),
             "pending": len(by("pending")),
@@ -161,10 +169,14 @@ class Engine:
     # ---------- transfer ----------
     def start_transfer(self, scope: Scope) -> None:
         def job():
-            todo = [i for i in self.items if scope.matches(i)
-                    and self.state.status(i.id) not in ("verified", "deleted")]
+            statuses = self.state.statuses()
+            chosen = [i for i in self.items if scope.matches(i)]
+            todo = [i for i in chosen if statuses.get(i.id, "pending") not in ("verified", "deleted")]
             p = self.progress
             p.total, p.bytes_total = len(todo), sum(i.total_size for i in todo)
+            p.base_total = len(chosen)
+            p.base_done = len(chosen) - len(todo)
+            p.base_bytes = sum(i.total_size for i in chosen) - p.bytes_total
             p.counts = {"verified": 0, "failed": 0, "already": 0}
             p.note(f"Copying {len(todo)} items to Immich.")
             if hasattr(self.icloud, "on_status"):
@@ -219,7 +231,7 @@ class Engine:
         to handle was already in Immich, so nothing was uploaded."""
         ids: dict[str, str] = {}
         visibility = "archive" if item.hidden else None
-        handled = reused = 0
+        handled = reused = created = 0
         reused_roles: set[str] = set()
         for part in sorted(item.parts, key=lambda x: ROLE_ORDER[x.role]):
             row = self.state.part(item.id, part.role)
@@ -255,6 +267,9 @@ class Engine:
                 else:
                     aid, status = self.immich.upload(dest, part.filename, item.taken,
                                                      favorite=item.favorite, visibility=visibility)
+                if status != "existing" and status != "duplicate":   # a new file in Immich
+                    created += 1
+                    self.state.set_how(item.id, "copied")
             finally:
                 dest.unlink(missing_ok=True)
             ok = self.immich.verify(aid, sha1)
@@ -277,7 +292,9 @@ class Engine:
             primary_role = "edited" if primary == ids.get("edited") else "original"
             self._apply_info(item, primary, fresh=primary_role not in reused_roles)
         self.state.set_status(item.id, "verified", None, primary_id=primary)
-        return handled > 0 and reused == handled
+        if handled and not created:
+            self.state.set_how(item.id, "already")      # only if no earlier try uploaded part of it
+        return handled > 0 and created == 0
 
     def _apply_info(self, item: Item, asset_id: str, *, fresh: bool) -> None:
         """Caption and location the source knows but the file may not (Google keeps them
