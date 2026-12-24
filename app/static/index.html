@@ -106,23 +106,40 @@
               <li>Leave <b>All photo albums included</b> as it is, then click <b>Next step</b>.</li>
               <li>Choose <b>Send download link via email</b>, <b>Export once</b>, file type <b>.zip</b> and size <b>50 GB</b>, then click <b>Create export</b>.</li>
               <li>Wait for Google's email. Most arrive the same day, but it can take a few days.</li>
-              <li>Download <b>every part</b> into one folder<span id="google-where"></span>.</li>
+              <li>Download <b>every part</b>. Your Downloads folder is fine.</li>
             </ol>
             <p class="fine">Good to know: Google's download links stop working after about 7 days, and each part can only be downloaded 5 times, so download them all soon after the email arrives. Google may ask for your password again for each part. Don't choose <b>Add to Drive</b>: it uses your Google storage.</p>
           </details>
-          <div id="google-found"></div>
-          <form id="f-google" class="form">
-            <label>Folder with your Takeout zip files
-              <input name="folder" autocomplete="off" spellcheck="false">
-              <span class="hint" id="google-hint"></span>
-            </label>
-            <div class="row"><button class="primary" type="submit">Use this folder</button><button type="button" id="google-look">Look again</button><span class="err" data-err></span></div>
-          </form>
+          <!-- The zips stay on this computer: the page reads them here and sends one photo at a time -->
+          <div id="g-pick">
+            <div class="row"><button class="primary" id="g-choose" type="button">Choose your Takeout files</button></div>
+            <input type="file" id="g-files" accept=".zip,application/zip" multiple hidden>
+            <p class="fine">Select every part (takeout-…-001.zip, -002.zip, …), or drag them onto this page. They stay on this computer: the app reads each photo from them while it copies, so there's nothing to move first. Keep this page open until the copy is done.</p>
+            <p class="warn" id="g-pick-warn" hidden></p>
+            <div id="g-pick-run" hidden><div class="bar"><i id="g-pick-bar"></i></div><p class="meta" id="g-pick-text"></p></div>
+            <p class="err" id="g-pick-err"></p>
+          </div>
+          <details class="help" id="g-folder">
+            <summary id="g-folder-sum">Or use a folder</summary>
+            <div id="google-found"></div>
+            <form id="f-google" class="form">
+              <label>Folder with your Takeout zip files
+                <input name="folder" autocomplete="off" spellcheck="false">
+                <span class="hint" id="google-hint"></span>
+              </label>
+              <div class="row"><button class="primary" type="submit">Use this folder</button><button type="button" id="google-look">Look again</button><span class="err" data-err></span></div>
+            </form>
+          </details>
           <p class="fine">Already moved from iCloud? Photos Google kept in original quality are recognized and skipped. If Google used <b>Storage saver</b>, those copies are smaller versions and arrive as near-duplicates, which Immich's duplicate finder can tidy up.</p>
         </div>
         <div class="ok-line" id="google-ok" hidden>
           <span class="tick">✓</span> <span id="google-desc"></span>
           <button class="link" id="google-change" type="button">Change</button>
+        </div>
+        <p class="warn" id="g-missing" hidden></p>
+        <div class="warn" id="g-repick" hidden>
+          <b>Choose the same Takeout files again to copy.</b> They're read from this computer, and this page was opened fresh.
+          <div class="row"><button class="primary" id="g-repick-btn" type="button">Choose the files</button></div>
         </div>
         <p class="warn" id="google-old-immich" hidden>Your Immich is older than version 2.4, so captions and locations that you added in Google Photos won't be copied. The photos themselves are. To keep them, update Immich before you copy.</p>
       </div>
@@ -284,6 +301,7 @@
   </div>
   <p class="foot" id="foot"></p>
 </main>
+<script src="vendor/zip-core.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -12,14 +12,18 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
 import shutil
+import threading
+import time
 import zipfile
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
-from .icloud import ICloudError, Item, Part
+from .icloud import ICloudError, ICloudSessionExpired, Item, Part
 
 CHUNK = 1 << 20
 
@@ -36,8 +40,10 @@ EDITED_SUFFIXES = ("-edited", "-bearbeitet", "-modifié", "-modifie", "-editado"
 SIDECAR_TAIL = ".supplemental-metadata"
 DUP_JSON = re.compile(r"^(?P<base>.*?)\((?P<n>\d+)\)\.json$")    # IMG.jpg(1).json
 PHOTOS_ROOT = "Google Photos/"
-# Google names the parts takeout-20261216T181512Z-001.zip: the export's own timestamp.
-ZIP_NAME = re.compile(r"^takeout-(\d{8}T\d{6}Z)-\d+\.zip$", re.IGNORECASE)
+# Google names the parts takeout-20261216T181512Z-001.zip: the export's own timestamp. Some
+# exports carry one more number (…Z-1-001.zip), and a browser that saves a part a second time
+# adds " (1)" (…-002 (1).zip). Groups: timestamp, the extra number with its dash, part number.
+ZIP_NAME = re.compile(r"^takeout-(\d{8}T\d{6}Z)((?:-\d+)?)-(\d+)(?: \(\d+\))?\.zip$", re.IGNORECASE)
 
 
 def _zip_parts(folder: Path) -> list[Path]:
@@ -412,3 +418,221 @@ class TakeoutSource:
 def _edited_base(name: str) -> bool:
     stem, _ = _stem_ext(name)
     return any(stem.endswith(s) for s in EDITED_SUFFIXES)
+
+
+def missing_parts(names: list[str]) -> list[str]:
+    """Takeout parts that look missing: takeout-<stamp>-001.zip and -003.zip but no -002."""
+    by_stamp: dict[str, set[int]] = {}
+    for n in names:
+        m = ZIP_NAME.match(n)
+        if m:
+            by_stamp.setdefault(m.group(1) + m.group(2), set()).add(int(m.group(3)))
+    out = []
+    for stamp, nums in sorted(by_stamp.items()):
+        out += [f"takeout-{stamp}-{i:03d}.zip" for i in range(1, max(nums) + 1) if i not in nums]
+    return out
+
+
+class TakeoutPageGone(ICloudSessionExpired):
+    """The page that reads the Takeout on the person's computer went away (closed, reloaded,
+    computer asleep). Stop cleanly, like an expired iCloud sign-in, instead of marking
+    every remaining photo as failed."""
+
+    def __init__(self) -> None:
+        ICloudError.__init__(self, "Copying paused: the page sending your Takeout files from your computer "
+                             "was closed or stopped answering. Choose the same Takeout files again in "
+                             "step 2, then click Continue. Nothing that's already copied will be copied again.")
+
+
+class BrowserTakeout(TakeoutSource):
+    """A Takeout export read by the page on the person's own computer, not by the server.
+
+    The page (zip.js) sends the zips' file list and Google's small info files up front, so
+    scanning works exactly as for a folder. While copying, download() asks the page for one
+    file at a time: the page reads it out of the zip and sends it in pieces. Nothing is
+    copied to the server first, and the page has to stay open while it copies."""
+
+    WAIT = 120            # seconds without any sign of the page before it counts as gone
+    STALL = 30            # seconds a handed-out file may make no progress before it's handed out again
+    via_browser = True
+
+    def __init__(self, zips: list[dict], entries: list[dict]) -> None:
+        super().__init__(Path("."))
+        self.zip_info = [{"name": str(z.get("name", "")), "size": int(z.get("size") or 0)} for z in zips]
+        self.signature = sorted((z["name"], z["size"]) for z in self.zip_info)
+        self._listing = entries
+        self._json: dict[tuple[str, str], str] = {}
+        self._lock = threading.Condition()
+        self._queue: deque[str] = deque()
+        self._requests: dict[str, dict] = {}
+        self.last_seen = time.time()
+        self.closed = False
+        # The page currently serving files. A page from before a reload can still have a
+        # request waiting on the server; it must never be handed a file it can't send.
+        self.page = secrets.token_hex(8)
+        self._index()
+
+    # ---------- what the page sends up front ----------
+    def _index(self) -> None:
+        self._entries.clear()
+        names = {z["name"] for z in self.zip_info}
+        self.report.zips = len(self.zip_info)
+        for e in self._listing:
+            if not isinstance(e, dict):
+                continue
+            zip_name, path = str(e.get("zip", "")), str(e.get("path", "")).replace("\\", "/")
+            if zip_name not in names or not path or path.endswith("/"):
+                continue
+            try:
+                mtime = datetime.fromtimestamp(float(e.get("mtime") or 0) / 1000, timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                mtime = datetime.fromtimestamp(0, timezone.utc)
+            self._add(path, _Entry(zip_name, path, int(e.get("size") or 0), mtime))   # type: ignore[arg-type]
+
+    def json_needed(self) -> list[dict]:
+        return [{"zip": e.container, "path": e.member} for rel, e in self._entries.items()
+                if rel.lower().endswith(".json") and (e.container, e.member) not in self._json]
+
+    def add_json(self, items: list[dict]) -> None:
+        for it in items:
+            if isinstance(it, dict) and isinstance(it.get("text"), str):
+                self._json[(str(it.get("zip", "")), str(it.get("path", "")))] = it["text"]
+
+    def _read_json(self, entry: _Entry) -> dict | None:
+        raw = self._json.get((entry.container, entry.member))     # type: ignore[arg-type]
+        if raw is None:
+            return None
+        try:
+            data = json.loads(raw.lstrip("﻿"))
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def check(self) -> dict:
+        if not self._entries:
+            raise TakeoutError("There's no Google Photos export in the files you chose. Choose the Takeout "
+                               ".zip files (takeout-…-001.zip, -002.zip, …), all parts together.")
+        names = [z["name"] for z in self.zip_info]
+        stamps = []
+        for n in names:
+            m = ZIP_NAME.match(n)
+            if m:
+                try:
+                    stamps.append(datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ"))
+                except ValueError:
+                    pass
+        return {"zips": len(names), "files": sum(_is_media(k) for k in self._entries),
+                "bytes": sum(z["size"] for z in self.zip_info),
+                "exported": max(stamps).date().isoformat() if stamps else None,
+                "folder": "", "name": "this computer", "browser": True,
+                "missing_parts": missing_parts(names)}
+
+    # ---------- one file at a time, while copying ----------
+    def download(self, item_id: str, role: str, dest: Path) -> tuple[int, str]:
+        entry = self._parts.get((item_id, role))
+        if entry is None:
+            raise TakeoutError("This file isn't in the export any more. Were different Takeout files chosen?")
+        req = {"rid": "", "zip": entry.container, "path": entry.member, "size": entry.size, "dest": dest,
+               "fh": None, "sha": hashlib.sha1(), "n": 0, "done": threading.Event(), "error": None,
+               "touched": time.time(), "taken": False}
+        with self._lock:
+            self._enqueue(req)
+        try:
+            while not req["done"].wait(1):
+                now = time.time()
+                if self.closed or now - self.last_seen > self.WAIT:
+                    raise TakeoutPageGone()
+                if req["taken"] and now - req["touched"] > self.STALL:
+                    with self._lock:              # handed to a page that isn't sending it
+                        self._enqueue(req)
+        finally:
+            with self._lock:
+                self._requests.pop(req["rid"], None)
+                if req["rid"] in self._queue:
+                    self._queue.remove(req["rid"])
+            if req["fh"]:
+                req["fh"].close()
+        if req["error"]:
+            raise TakeoutError(f"Your browser couldn't read {PurePosixPath(entry.member).name} from "
+                               f"{entry.container} ({req['error']}). That zip may be damaged: download it again.")
+        if entry.size and req["n"] != entry.size:
+            raise TakeoutError(f"{PurePosixPath(entry.member).name} arrived incomplete "
+                               f"({req['n']} of {entry.size} bytes). Try again.")
+        if req["n"] == 0 and not entry.size:
+            dest.write_bytes(b"")
+        return req["n"], req["sha"].hexdigest()
+
+    def _enqueue(self, req: dict) -> None:
+        """(Re)queue a file under a fresh id, so pieces from an earlier attempt are refused.
+        Call with the lock held."""
+        if req["rid"]:
+            self._requests.pop(req["rid"], None)
+            if req["rid"] in self._queue:
+                self._queue.remove(req["rid"])
+        if req["fh"]:
+            req["fh"].close()
+        req.update(rid=secrets.token_hex(8), fh=None, sha=hashlib.sha1(), n=0, taken=False, touched=time.time())
+        self._requests[req["rid"]] = req
+        self._queue.append(req["rid"])
+        self._lock.notify_all()
+
+    def next_request(self, page: str | None = None, timeout: float = 25) -> dict | None:
+        """The page asks for work: the next file to send, waiting a little for one. Only the
+        current page gets work: a request left over from before a reload gets nothing."""
+        end = time.time() + timeout
+        with self._lock:
+            while True:
+                if self.closed or (page is not None and page != self.page):
+                    return None
+                self.last_seen = time.time()
+                if self._queue:
+                    break
+                left = end - time.time()
+                if left <= 0:
+                    return None
+                self._lock.wait(min(left, 5))
+            rid = self._queue.popleft()
+            req = self._requests.get(rid)
+            if not req:
+                return None
+            req["taken"], req["touched"] = True, time.time()
+            return {"rid": rid, "zip": req["zip"], "path": req["path"], "size": req["size"]}
+
+    def receive(self, rid: str, offset: int, data: bytes) -> None:
+        req = self._requests.get(rid)
+        if not req or not req["taken"]:
+            raise ValueError("That file isn't wanted any more.")
+        if offset != req["n"]:
+            raise ValueError(f"Out of order: expected byte {req['n']}, got {offset}.")
+        if req["fh"] is None:
+            req["fh"] = Path(req["dest"]).open("wb")
+        req["fh"].write(data)
+        req["sha"].update(data)
+        req["n"] += len(data)
+        req["touched"] = self.last_seen = time.time()
+
+    def finish(self, rid: str, error: str | None = None) -> None:
+        req = self._requests.get(rid)
+        if not req:
+            return
+        if req["fh"]:
+            req["fh"].close()
+            req["fh"] = None
+        req["error"] = (error or "")[:200] or None
+        req["done"].set()
+
+    def page_back(self) -> str:
+        """The same Takeout files were chosen again (e.g. after a reload): this page takes
+        over. Anything handed to the old page goes back in the queue for the new one."""
+        with self._lock:
+            self.page = secrets.token_hex(8)
+            self.last_seen = time.time()
+            for req in [r for r in self._requests.values() if r["taken"]]:
+                self._enqueue(req)
+            self._lock.notify_all()             # wakes the old page's waiting request, which leaves
+            return self.page
+
+    def close(self) -> None:
+        self.closed = True
+        with self._lock:
+            self._lock.notify_all()

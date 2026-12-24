@@ -206,8 +206,173 @@
   bindForm($("f-google"), async (v) => { await api("/api/google/open", { folder: v.folder || "" }); });
   $("google-change").onclick = () => act($("google-change"), null, async () => {
     await api("/api/google/close", {});
-    googleLooked = false; monthsShown = false;
+    googleLooked = false; monthsShown = false; pageFiles = null;
   });
+
+  // ---------- 2 (Google): Takeout files chosen on this computer ----------
+  // The zips stay here. zip.js reads their file list and Google's small info files now,
+  // and each photo only when the copy asks for it (one at a time, in pieces), so nothing
+  // has to be copied to the server first. This page must stay open while it copies.
+  if (window.zip && zip.configure) zip.configure({ useWebWorkers: false });
+  let pageFiles = null;                      // zip name -> {file, entries: Map(path -> zip.js entry)}
+  let serving = false, gFolderSet = false;
+  let pageToken = "";                        // the server only gives work to the page holding this
+  const PIECE = 8 << 20;                     // bytes per upload request
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function pickProgress(text, frac) {
+    show($("g-pick-run"), text !== null);
+    if (text !== null) {
+      $("g-pick-text").textContent = text;
+      $("g-pick-bar").style.width = `${Math.round(Math.min(1, frac || 0) * 100)}%`;
+    }
+  }
+  function missingParts(names) {
+    const byStamp = {};
+    for (const n of names) {
+      // Same pattern as ZIP_NAME in takeout.py: an optional extra number, and " (1)" from saving twice.
+      const m = /^takeout-(\d{8}T\d{6}Z)((?:-\d+)?)-(\d+)(?: \(\d+\))?\.zip$/i.exec(n);
+      if (m) (byStamp[m[1] + m[2]] = byStamp[m[1] + m[2]] || new Set()).add(Number(m[3]));
+    }
+    const out = [];
+    for (const [stamp, nums] of Object.entries(byStamp)) {
+      for (let i = 1; i <= Math.max(...nums); i++) if (!nums.has(i)) out.push(`takeout-${stamp}-${String(i).padStart(3, "0")}.zip`);
+    }
+    return out;
+  }
+
+  async function useTakeoutFiles(files) {
+    const err = $("g-pick-err");
+    err.textContent = "";
+    const zips = files.filter((f) => /\.zip$/i.test(f.name));
+    if (!zips.length) {
+      err.textContent = files.some((f) => /\.(tgz|gz)$/i.test(f.name))
+        ? "These are .tgz files, which this app can't read. Ask Google for a new export and choose the .zip file type."
+        : "Choose the .zip files from your Google Takeout (takeout-…-001.zip, -002.zip, …).";
+      return;
+    }
+    const missing = missingParts(zips.map((f) => f.name));
+    show($("g-pick-warn"), missing.length > 0);
+    $("g-pick-warn").textContent = missing.length
+      ? `Some parts look missing: ${missing.join(", ")}. Photos in those parts won't be found. If you have them, choose all the parts together.` : "";
+    $("g-choose").disabled = $("g-repick-btn").disabled = true;
+    try {
+      const chosen = {}, entries = [];
+      for (const [i, f] of zips.entries()) {
+        pickProgress(`Reading the list of files in ${f.name} (${i + 1} of ${zips.length})…`, i / zips.length);
+        let list;
+        try { list = await new zip.ZipReader(new zip.BlobReader(f)).getEntries(); }
+        catch (_) { throw new Error(`${f.name} isn't a complete zip file. It may still be downloading, or the download was cut off: download that part again.`); }
+        const map = new Map();
+        for (const e of list) {
+          if (e.directory) continue;
+          map.set(e.filename, e);
+          if (e.filename.replace(/\\/g, "/").includes("Google Photos/")) {
+            entries.push({ zip: f.name, path: e.filename, size: e.uncompressedSize,
+              mtime: e.lastModDate ? e.lastModDate.getTime() : 0 });
+          }
+        }
+        chosen[f.name] = { file: f, entries: map };
+      }
+      const res = await api("/api/google/browser/open", { zips: zips.map((f) => ({ name: f.name, size: f.size })), entries });
+      if (res.attached) pageToken = res.page;   // the same files again: carry on, even mid-copy
+      else {                                     // new files: send Google's info files once
+        const need = res.need || [];
+        for (let i = 0; i < need.length; i += 250) {
+          pickProgress(`Reading photo details: ${num(i)} of ${num(need.length)}`, i / need.length);
+          const items = [];
+          for (const n of need.slice(i, i + 250)) {
+            const e = chosen[n.zip] && chosen[n.zip].entries.get(n.path);
+            if (e) items.push({ zip: n.zip, path: n.path, text: await e.getData(new zip.TextWriter()) });
+          }
+          await api("/api/google/browser/json", { items });
+        }
+        pickProgress("Getting your photos ready…", 1);
+        pageToken = (await api("/api/google/browser/ready", {})).page;
+      }
+      pageFiles = chosen;
+      serveFiles();
+      await poll();
+    } catch (x) {
+      err.textContent = x.message;
+    } finally {
+      pickProgress(null);
+      $("g-choose").disabled = $("g-repick-btn").disabled = false;
+      $("g-files").value = "";
+    }
+  }
+
+  // While copying, the server asks for one file at a time; read it from the zip and send it.
+  async function serveFiles() {
+    if (serving) return;
+    serving = true;
+    try {
+      while (pageFiles && !stopped) {
+        let res = null;
+        try { res = await api("/api/google/browser/next", { page: pageToken }); }
+        catch (x) {
+          if (x.badKey || /No Takeout files/.test(x.message)) break;
+          await sleep(2000);
+          continue;
+        }
+        if (res.replaced) { pageFiles = null; render(); break; }   // another tab took over
+        if (res.request) await sendFile(res.request);
+      }
+    } finally { serving = false; }
+  }
+  async function sendFile(req) {
+    const z = pageFiles && pageFiles[req.zip];
+    const entry = z && z.entries.get(req.path);
+    if (!entry) {
+      await api("/api/google/browser/done", { rid: req.rid, error: "it isn't in the files chosen in this page" }).catch(() => {});
+      return;
+    }
+    let offset = 0, parts = [], have = 0;
+    const flush = async () => {
+      if (!have) return;
+      const blob = new Blob(parts), n = have;
+      parts = []; have = 0;
+      const r = await fetch(`/api/google/browser/chunk?rid=${encodeURIComponent(req.rid)}&offset=${offset}`, {
+        method: "POST", body: blob,
+        headers: { "X-Token": TOKEN, "X-Session": SID, "Content-Type": "application/octet-stream" } });
+      if (!r.ok) throw new Error(`sending it failed (${r.status})`);
+      offset += n;
+    };
+    try {
+      await entry.getData(new WritableStream({
+        async write(chunk) { parts.push(chunk); have += chunk.byteLength; if (have >= PIECE) await flush(); },
+        async close() { await flush(); },
+      }));
+      await api("/api/google/browser/done", { rid: req.rid });
+    } catch (x) {
+      await api("/api/google/browser/done", { rid: req.rid, error: String((x && x.message) || x) }).catch(() => {});
+    }
+  }
+
+  $("g-choose").onclick = () => $("g-files").click();
+  $("g-repick-btn").onclick = () => $("g-files").click();
+  $("g-files").onchange = () => useTakeoutFiles([...$("g-files").files]);
+  const dropOk = () => S && S.source === "google" && !$("src-google").hidden
+    && (!S.google.ready || (S.google.browser && !pageFiles)) && !$("g-choose").disabled;
+  document.addEventListener("dragover", (e) => { if (dropOk()) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  document.addEventListener("drop", (e) => {
+    if (!dropOk()) return;
+    e.preventDefault();
+    useTakeoutFiles([...((e.dataTransfer && e.dataTransfer.files) || [])]);
+  });
+
+  // Keep the screen on while copying from this computer (browsers allow it on https and localhost).
+  let wakeLock = null;
+  async function keepAwake(on) {
+    try {
+      if (on && !wakeLock && navigator.wakeLock && !document.hidden) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+      } else if (!on && wakeLock) {
+        const w = wakeLock; wakeLock = null; await w.release();
+      }
+    } catch (_) { /* not supported or not allowed here: the note asks to keep it awake */ }
+  }
 
   // ---------- 5 (Google): which months are safe to delete by hand ----------
   let monthsShown = false, lastMonthsAt = null;
@@ -470,22 +635,29 @@
     show($("src-icloud"), !google);
     show($("src-google"), google);
     if (google) {
+      const fromHere = googleDone && !!S.google.browser;
+      const missing = (fromHere && S.google.missing_parts) || [];
       show($("google-setup"), !googleDone);
       show($("google-ok"), googleDone);
+      show($("g-repick"), fromHere && !pageFiles);
+      show($("g-missing"), missing.length > 0);
+      $("g-missing").textContent = missing.length
+        ? `Some parts look missing: ${missing.join(", ")}. Photos in those parts aren't included.` : "";
       show($("google-old-immich"), S.immich.connected && !S.immich.keeps_info);
+      if (fromHere && pageFiles && !serving) serveFiles();
       if (!googleDone && !googleLooked && immichDone) lookForGoogle();
       const found = (googleFound && googleFound.found) || [];
-      $("google-where").textContent = server ? `, inside the folder mapped to ${S.google.root} in your compose file`
-        : " (your Downloads folder is fine)";
+      $("g-folder-sum").textContent = server ? "Or use a folder on your server" : "Or use a folder on this computer";
+      if (googleFound && !gFolderSet) { gFolderSet = true; $("g-folder").open = found.length > 0; }
       $("f-google").folder.placeholder = server ? `${S.google.root}/your-name` : "For example C:\\Users\\you\\Downloads";
       $("google-hint").textContent = server
-        ? (found.length ? "" : `Nothing found in ${S.google.root} yet. This page runs on your server, so it can only read files that are on the server, in the folder mapped to ${S.google.root} in your compose file (a folder per person is fine). It can't open files on the computer you're using. To copy straight from this computer instead, use the Windows or Mac app.`)
-        : (found.length ? "" : "No Takeout zip files in your Downloads folder yet. If you saved them somewhere else, type that folder here.");
+        ? (found.length ? "" : `Nothing in ${S.google.root} yet. To use a server folder instead of choosing files above, map a folder to ${S.google.root} in your compose file and put the zips there (a folder per person is fine). Then the copy keeps going with this page closed.`)
+        : (found.length ? "" : "No Takeout zip files in your Downloads folder. If you saved them somewhere else, type that folder here.");
       if (googleDone) {
         const g = S.google;
         const what = g.zips ? `${num(g.zips)} zip file${g.zips === 1 ? "" : "s"}` : "an unzipped export";
-        $("google-desc").textContent = `Using ${what} in ${g.folder}${g.exported ? `, exported ${niceDate(g.exported)}` : ""}: ` +
-          `${num(g.files)} photo and video files.`;
+        $("google-desc").textContent = `Using ${what} ${fromHere ? "from this computer" : `in ${g.folder}`}` +
+          `${g.exported ? `, exported ${niceDate(g.exported)}` : ""}: ${num(g.files)} photo and video files.`;
       }
     }
     show($("f-signin"), !google && S.icloud.status === "signed_out");
@@ -567,9 +739,13 @@
     $("copy-what").textContent = google
       ? "Nothing is deleted in this step. Each file is read from your Google export, uploaded to Immich, and checked to be an exact copy of what Google gave you. Live Photos keep their motion, edited photos keep the original underneath, albums are recreated, and captions and locations you added in Google Photos come along. Photos already in your Immich are checked, not uploaded again."
       : "Nothing is deleted in this step. Each file is downloaded from iCloud, uploaded to Immich, and checked to be an exact copy. Live Photos keep their motion, edited photos keep the original underneath, and your albums are recreated. Photos that are already in your Immich (for example from immich-go) are checked, not uploaded again.";
-    $("copy-note").textContent = server
-      ? "You can close this page while it copies: it keeps going on your server. Come back to this address any time to see how it's doing."
-      : `Keep the app's window open, and your computer awake, until it finishes. If it stops, just start it again and it carries on where it left off.`;
+    const fromThisComputer = google && !!S.google.browser;
+    $("copy-note").textContent = fromThisComputer
+      ? "Copying from this computer: keep this page open, and this computer awake, until it finishes. If it stops, choose the same Takeout files again in step 2 and click Continue. Nothing is copied twice."
+      : server
+        ? "You can close this page while it copies: it keeps going on your server. Come back to this address any time to see how it's doing."
+        : `Keep the app's window open, and your computer awake, until it finishes. If it stops, just start it again and it carries on where it left off.`;
+    keepAwake(fromThisComputer && copyRunning && !!pageFiles);
     const remaining = sum ? sum.pending + sum.failed : 0;
     show($("copy-start-row"), !copyRunning && scanned);
     $("copy-start").textContent = !sum ? "Start copying"
@@ -578,7 +754,11 @@
       : sum.verified && sum.pending ? `Continue: copy the remaining ${num(remaining)}`
       : sum.failed && !sum.pending ? `Try the ${num(sum.failed)} that failed again`
       : `Copy ${num(sum.in_scope)} photos & videos`;
-    $("copy-start").disabled = !sum || remaining === 0 || scopePending;
+    const needFiles = fromThisComputer && !pageFiles && remaining > 0;
+    $("copy-start").disabled = !sum || remaining === 0 || scopePending || needFiles;
+    const pickFirst = "Choose your Takeout files again in step 2 first.";
+    if (needFiles) $("copy-err").textContent = pickFirst;
+    else if ($("copy-err").textContent === pickFirst) $("copy-err").textContent = "";
     show($("copy-run"), copyRunning);
     if (copyRunning) {
       const albums = p.phase === "albums";

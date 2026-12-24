@@ -30,7 +30,7 @@ from .engine import Engine, Scope
 from .icloud import ICloud, ICloudError
 from .immich import Immich, ImmichError
 from .state import State, data_dir, past_runs
-from .takeout import TakeoutSource, find_exports
+from .takeout import BrowserTakeout, TakeoutSource, find_exports
 
 IDLE_EXIT_SECONDS = 20 * 60        # a session with nobody watching and nothing running is signed out
 MAX_SESSIONS = 25                  # plenty for a household; stops runaway session creation
@@ -69,6 +69,7 @@ class App:
         self.source_kind = "icloud"         # icloud | google: where the photos come from
         self.google: TakeoutSource | None = None
         self.google_info: dict | None = None
+        self.google_pending: BrowserTakeout | None = None   # files chosen in the page, info files arriving
         self.library_count: int | None = None
         self.engine: Engine | None = None
         self.state: State | None = None
@@ -219,6 +220,48 @@ class App:
             raise
         return info
 
+    # ---------- Google Photos, read on the person's own computer by the page ----------
+    def open_google_browser(self, zips, entries) -> dict:
+        """The page chose Takeout zips on its computer and sends their file list. Returns
+        which of Google's info files it should send next, or {"attached": True} when these
+        are the same files as the export already open (e.g. the page was reloaded): then the
+        page just starts answering file requests again, even mid-copy."""
+        if not isinstance(zips, list) or not zips or not isinstance(entries, list):
+            raise ValueError("Choose the Takeout .zip files first.")
+        signature = sorted((str(z.get("name", "")), int(z.get("size") or 0)) for z in zips if isinstance(z, dict))
+        if isinstance(self.google, BrowserTakeout) and self.google.signature == signature:
+            return {"attached": True, "page": self.google.page_back()}
+        if self.busy:
+            raise ValueError("Wait for the current step to finish.")
+        self.google_pending = BrowserTakeout(zips, entries)
+        return {"attached": False, "need": self.google_pending.json_needed()}
+
+    def add_google_json(self, items) -> dict:
+        if not self.google_pending:
+            raise ValueError("Choose the Takeout files again.")
+        self.google_pending.add_json(items if isinstance(items, list) else [])
+        return {"still_needed": len(self.google_pending.json_needed())}
+
+    def finish_google_browser(self) -> dict:
+        src, self.google_pending = self.google_pending, None
+        if not src:
+            raise ValueError("Choose the Takeout files again.")
+        info = src.check()
+        if self.google:
+            self.google.close()
+        self.google, self.google_info, self.source_kind = src, info, "google"
+        try:
+            self._reset_engine()
+        except ValueError:
+            self.close_google()
+            raise
+        return {**info, "page": src.page}
+
+    def browser_source(self) -> BrowserTakeout:
+        if not isinstance(self.google, BrowserTakeout):
+            raise ValueError("No Takeout files from this computer are open.")
+        return self.google
+
     def close_google(self) -> None:
         if self.google:
             self.google.close()
@@ -325,7 +368,10 @@ class App:
             "source": self.source_kind,
             "can_delete": bool(src) and getattr(src, "can_delete", True),
             "google": {"ready": bool(self.google), **(self.google_info or {}),
-                       "root": str(takeout_root()) if self.mode == "server" else None},
+                       "root": str(takeout_root()) if self.mode == "server" else None,
+                       # files read by a page: how long since a page last asked for work
+                       "page_seen_ago": round(time.time() - self.google.last_seen)
+                       if isinstance(self.google, BrowserTakeout) else None},
             "icloud": {"status": self.icloud_status,
                        "apple_id": self.icloud.apple_id if self.icloud else None,
                        "library": self.library_count,
@@ -507,11 +553,41 @@ class Handler(BaseHTTPRequestHandler):
         except PermissionError:
             return self._json(400, {"error": "missing session"})
         length = int(self.headers.get("Content-Length") or 0)
+        parts = urllib.parse.urlsplit(self.path)
+        route = parts.path
+        if route == "/api/google/browser/chunk":
+            # A piece of one photo or video, read by the page from a Takeout zip on its
+            # computer. Raw bytes, not JSON, and not under the session lock: a big file
+            # mustn't hold up the page's status checks.
+            if length > 32 << 20:
+                return self._json(413, {"error": "piece too big"})
+            q = urllib.parse.parse_qs(parts.query)
+            try:
+                app.browser_source().receive(q.get("rid", [""])[0], int(q.get("offset", ["-1"])[0]),
+                                             self.rfile.read(length))
+                return self._json(200, {"ok": True})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
             return self._json(400, {"error": "bad json"})
-        route = urllib.parse.urlsplit(self.path).path
+        if route in ("/api/google/browser/next", "/api/google/browser/done"):
+            # Also outside the session lock: "next" waits up to ~25 s for the copy to ask
+            # for a file.
+            try:
+                if route == "/api/google/browser/next" and not isinstance(app.google, BrowserTakeout):
+                    return self._json(200, {"request": None, "replaced": True})   # closed or changed
+                src = app.browser_source()
+                if route == "/api/google/browser/next":
+                    page = str(body.get("page", ""))
+                    if page != src.page:            # another page (or a reload) took over
+                        return self._json(200, {"request": None, "replaced": True})
+                    return self._json(200, {"request": src.next_request(page)})
+                src.finish(str(body.get("rid", "")), body.get("error") or None)
+                return self._json(200, {"ok": True})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
         if route == "/api/quit":
             end_session(app.sid)
             self._json(200, {"ok": True})
@@ -557,6 +633,12 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/google/close":
             app.close_google()
             return {"ok": True}
+        if route == "/api/google/browser/open":
+            return app.open_google_browser(b.get("zips"), b.get("entries"))
+        if route == "/api/google/browser/json":
+            return app.add_google_json(b.get("items"))
+        if route == "/api/google/browser/ready":
+            return app.finish_google_browser()
         if route == "/api/google/months":
             return {**app.need_engine().months(), "exported": (app.google_info or {}).get("exported")}
         if route == "/api/scan":
