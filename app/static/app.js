@@ -806,12 +806,17 @@
     show($("copy-run"), copyRunning);
     if (copyRunning) {
       const albums = p.phase === "albums";
+      // A fresh page (tab closed and reopened) has no files to send: say so here too,
+      // or the copy just looks frozen.
+      const waiting = fromThisComputer && !pageFiles && !albums;
       $("copy-bar").style.width = `${albums ? 100 : pct(p.bytes_done, p.bytes_total)}%`;
       $("copy-count").textContent = albums ? "Recreating your albums" : `${num(p.done)} of ${num(p.total)}`;
       $("copy-bytes").textContent = `${size(p.bytes_done)} of ${size(p.bytes_total)}`;
       const left = p.rate ? (p.bytes_total - p.bytes_done) / p.rate : 0;
-      $("copy-eta").textContent = p.rate && left ? `about ${dur(left)} left` : "starting…";
-      $("copy-current").textContent = p.current ? `Now copying: ${p.current}` : "";
+      $("copy-eta").textContent = waiting ? "waiting for your files" : p.rate && left ? `about ${dur(left)} left` : "starting…";
+      $("copy-current").textContent = waiting
+        ? "Waiting for your Takeout files: choose them again in step 2 to carry on. Without them it pauses after a couple of minutes, and Continue picks it up later. Nothing is lost."
+        : p.current ? `Now copying: ${p.current}` : "";
     }
     const copyFinished = !running && job === "transferring";
     show($("copy-result"), !!sum && !copyRunning && (copyFinished || sum.verified > 0));
