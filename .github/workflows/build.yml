@@ -1,8 +1,12 @@
 name: build
 
-# Every push: run the tests and build all three packages (smoke-tested).
-# A tag like v0.1.0: also publish the Docker image to GHCR and attach the
-# Windows .exe and Mac .zip to a GitHub release.
+# Every push: run the tests and build the Docker image and Windows .exe (smoke-tested).
+# A tag like v0.1.0: also build the Mac app, publish the Docker image to GHCR and
+# attach the Windows .exe and Mac .zip to a GitHub release.
+#
+# The Mac app is built only for tags and manual runs: GitHub's Mac machines are
+# scarce, and on ordinary pushes the job sometimes waited in vain and was cancelled,
+# marking the commit as failed although nothing was wrong.
 on:
   push:
     branches: [main]
@@ -51,6 +55,7 @@ jobs:
 
   mac:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest   # Apple Silicon
     steps:
       - uses: actions/checkout@v4
