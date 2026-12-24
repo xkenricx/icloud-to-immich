@@ -272,6 +272,9 @@ class BrowserTakeoutTest(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 5)
         self.assertEqual(len(items), 6000)
         self.assertEqual(sum(1 for it in items if any(p.role == "live_video" for p in it.parts)), 2000)
+        # step 2 counts 8,000 files; step 3 shows 6,000 photos: the 2,000 videos go with their photo
+        rep = src.report
+        self.assertEqual((rep.files, rep.items, rep.with_photo, rep.album_copies), (8000, 6000, 2000, 0))
 
     def test_progress_counts_the_photo_and_video_files(self):
         src = self.big_folder(1200)               # 1,200 photos + 400 Live Photo videos

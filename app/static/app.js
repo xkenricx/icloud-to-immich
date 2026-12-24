@@ -284,7 +284,9 @@
       else {                                     // new files: send Google's info files once
         const need = res.need || [];
         for (let i = 0; i < need.length; i += 250) {
-          pickProgress(`Reading photo details: ${num(i)} of ${num(need.length)}`, i / need.length);
+          // A percentage, not "x of 33,000": that count is Google's info files, and a
+          // third number next to the file and photo counts only confuses.
+          pickProgress(`Reading photo details… ${Math.floor((100 * i) / need.length)}%`, i / need.length);
           const items = [];
           for (const n of need.slice(i, i + 250)) {
             const e = chosen[n.zip] && chosen[n.zip].entries.get(n.path);
@@ -750,8 +752,21 @@
       if (sum.deleted) st.push([num(sum.deleted), "freed from iCloud"]);
       $("stats").innerHTML = st.map(([a, b]) => `<div class="stat"><b>${a}</b><span>${b}</span></div>`).join("");
       $("stats").style.opacity = scopePending ? 0.45 : 1;
+      // Google: step 2 counted every photo and video file, which is more than there are
+      // photos. Say where the difference went, so nothing looks lost.
+      const rep = google && S.google.report;
+      const extra = rep ? rep.files - rep.items : 0;
+      show($("files-line"), extra > 0);
+      if (extra > 0) {
+        const bits = [];
+        const one = (n, a, b) => `${num(n)} ${n === 1 ? a : b}`;
+        if (rep.album_copies) bits.push(one(rep.album_copies, "is an extra copy", "are extra copies") + " Google puts in album folders, counted once");
+        if (rep.with_photo) bits.push(one(rep.with_photo, "is a Live Photo video or edited version", "are Live Photo videos and edited versions") + ", kept with their photo");
+        if (rep.trashed_skipped) bits.push(one(rep.trashed_skipped, "was in Google's trash, so it's skipped", "were in Google's trash, so they're skipped"));
+        $("files-line").textContent = `Your export has ${num(rep.files)} photo and video files for ${num(rep.items)} photos and videos: ${bits.join("; ")}.`;
+      }
       const range = sum.in_scope && sum.first ? `From ${sum.first} to ${sum.last}. ` : "";
-      $("albums-line").textContent = !sum.in_scope ? "Nothing in iCloud matches this choice. Try another one."
+      $("albums-line").textContent = !sum.in_scope ? `Nothing in ${google ? "your Google export" : "iCloud"} matches this choice. Try another one.`
         : range + (sum.albums.length ? `These albums will be recreated in Immich: ${sum.albums.join(", ")}.`
           : "No albums in this selection.");
     }

@@ -376,7 +376,10 @@ class App:
                        "root": str(takeout_root()) if self.mode == "server" else None,
                        # files read by a page: how long since a page last asked for work
                        "page_seen_ago": round(time.time() - self.google.last_seen)
-                       if isinstance(self.google, BrowserTakeout) else None},
+                       if isinstance(self.google, BrowserTakeout) else None,
+                       # after reading: how the export's files became photos and videos
+                       "report": {k: v for k, v in vars(self.google.report).items() if k != "albums"}
+                       if self.google and self.scanned else None},
             "icloud": {"status": self.icloud_status,
                        "apple_id": self.icloud.apple_id if self.icloud else None,
                        "library": self.library_count,

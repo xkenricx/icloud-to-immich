@@ -134,6 +134,11 @@ class ScanReport:
     live_pairs: int = 0
     edited: int = 0
     albums: list = field(default_factory=list)
+    # How the export's photo and video files (step 2's number) became items (step 3's):
+    # files = items + with_photo + album_copies + trashed_skipped, exactly.
+    files: int = 0
+    with_photo: int = 0          # Live Photo videos and edited versions, kept with their photo
+    album_copies: int = 0        # files of the copies Google puts in album folders, counted once
 
 
 def _stem_ext(name: str) -> tuple[str, str]:
@@ -289,6 +294,9 @@ class TakeoutSource:
             progress(done, total)
         items = sorted(merged.values(), key=lambda i: i.taken)
         rep.items = len(items)
+        kept = sum(len(i.parts) for i in items)
+        rep.files, rep.with_photo = total, kept - len(items)
+        rep.album_copies = max(0, total - kept - rep.trashed_skipped)
         return items
 
     def _folder_items(self, folder: str, media: dict[str, _Media], sidecars,

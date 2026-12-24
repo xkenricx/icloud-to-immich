@@ -123,6 +123,10 @@ class TakeoutReaderTest(unittest.TestCase):
         self.assertEqual(len(three), 1)
         self.assertEqual(three[0].albums, ["Beach Trip"])
         self.assertEqual(self.src.report.album_copies_merged, 1)
+        # every photo and video file is accounted for, so the page can explain the counts
+        rep = self.src.report
+        self.assertGreaterEqual(rep.album_copies, 1)
+        self.assertEqual(rep.files, rep.items + rep.with_photo + rep.album_copies + rep.trashed_skipped)
 
     def test_download_streams_exact_bytes_out_of_the_zip(self):
         it = self.items["IMG_0003.jpg"]
