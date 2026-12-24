@@ -63,7 +63,9 @@ class App:
         self.immich_info: dict | None = None
         self.icloud: ICloud | None = None
         self.icloud_status = "signed_out"   # signed_out | needs_2fa | signed_in
-        self.icloud_error = ""              # why the last sign-in ended up back at the form
+        self.icloud_error = ""              # why Photos didn't open (status photos_waiting)
+        self.photos_checks = 0              # how often Photos was tried for this sign-in
+        self.photos_checked_at = 0.0
         self.source_kind = "icloud"         # icloud | google: where the photos come from
         self.google: TakeoutSource | None = None
         self.google_info: dict | None = None
@@ -111,32 +113,47 @@ class App:
             self.icloud.close()
         self.icloud, self.icloud_error = ICloud(), ""
         result = self.icloud.sign_in(apple_id.strip(), password)
-        if result == "ok":
-            self._signed_in()
-        else:
-            self.icloud_status = "needs_2fa"
+        if result == "ok":                 # a trusted session needs no code
+            return self.open_photos()
+        self.icloud_status = "needs_2fa"
         return result
 
-    def code(self, code: str) -> bool:
+    def code(self, code: str) -> str:
+        """Returns "wrong", "ok", or "waiting" (signed in, but Photos isn't ready yet)."""
         if not self.icloud or self.icloud_status != "needs_2fa":
             raise ValueError("Sign in first.")
         if not self.icloud.verify_code(code):
-            return False
+            return "wrong"
+        return self.open_photos()
+
+    def open_photos(self) -> str:
+        """Open iCloud Photos for a signed-in session.
+
+        Real runs: after a good code, Apple sometimes isn't ready yet (the library is still
+        being prepared for the web, or Advanced Data Protection's second approval hasn't
+        come through), and a minute later it is. The sign-in itself is fine, so keep it and
+        let the page check again: going back to the Apple ID form meant a second code."""
         try:
             self._signed_in()
         except ICloudError as e:
-            # The code worked but iCloud Photos didn't open. The code is used up now, so
-            # don't leave the page asking for it: go back to the sign-in form and say why.
-            self.restart_icloud()
-            self.icloud_error = str(e)
-            raise
-        return True
+            self.icloud_status, self.icloud_error = "photos_waiting", str(e)
+            self.photos_checks += 1
+            self.photos_checked_at = time.time()
+            return "waiting"
+        self.icloud_error, self.photos_checks = "", 0
+        return "ok"
+
+    def retry_photos(self) -> str:
+        if not self.icloud or self.icloud_status != "photos_waiting":
+            raise ValueError("Sign in first.")
+        return self.open_photos()
 
     def restart_icloud(self) -> None:
         """Back to the Apple ID form, e.g. to get a new code. Signing in again sends one."""
         if self.icloud:
             self.icloud.close()
         self.icloud, self.icloud_status, self.icloud_error = None, "signed_out", ""
+        self.photos_checks, self.photos_checked_at = 0, 0.0
 
     def _signed_in(self) -> None:
         assert self.icloud is not None
@@ -313,7 +330,9 @@ class App:
                        "apple_id": self.icloud.apple_id if self.icloud else None,
                        "library": self.library_count,
                        "delivery": self.icloud.delivery_method() if self.icloud else None,
-                       "error": self.icloud_error},
+                       "error": self.icloud_error,
+                       "checks": self.photos_checks,
+                       "checked_ago": round(time.time() - self.photos_checked_at) if self.photos_checked_at else None},
             "scope": vars(self.scope),
             "scanned": self.scanned,
             "busy": self.busy,
@@ -378,7 +397,9 @@ def overview() -> dict:
     with SESSIONS_LOCK:
         apps = list(SESSIONS.values())
     return {"version": __version__, "sessions": len(apps),
-            "signed_in": sum(a.source() is not None for a in apps),   # iCloud signed in, or a Google export open
+            # iCloud signed in (or partway: code sent, waiting for Photos), or a Google export open
+            "signed_in": sum(a.source() is not None or a.icloud_status in ("needs_2fa", "photos_waiting")
+                             for a in apps),
             "busy": sum(a.busy for a in apps)}
 
 
@@ -519,10 +540,13 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/icloud/restart":
             app.restart_icloud()
             return {"ok": True}
+        if route == "/api/icloud/retry":
+            return {"result": app.retry_photos()}
         if route == "/api/icloud/code":
-            if not app.code(str(b.get("code", ""))):
+            result = app.code(str(b.get("code", "")))
+            if result == "wrong":
                 raise ValueError("That code didn't work. Check it and try again.")
-            return {"result": "ok"}
+            return {"result": result}
         if route == "/api/source":
             app.set_source(str(b.get("kind", "")))
             return {"ok": True}

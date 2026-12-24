@@ -74,19 +74,21 @@ def photos_refused_message(error: BaseException) -> str:
         cur = cur.__cause__
     reasons = [str(c) for c in chain if str(c)]
     text = " ".join(reasons).lower()
+    # You're signed in at this point; the page keeps the sign-in and checks again, so these
+    # never ask for a new code.
     if "not finished indexing" in text:
         return ("Apple is still getting your photo library ready for the web. That happens after "
-                "'Access iCloud Data on the Web' is turned on, and can take a while for a big "
-                "library. Try again later.")
+                "'Access iCloud Data on the Web' is turned on, or the first time a library is "
+                "opened from the web. It often takes a minute or two, longer for a big library.")
     if any(isinstance(c, PyiCloudServiceNotActivatedException) for c in chain) \
             and "indexing" not in text:
         return ("iCloud Photos can't be reached from the web for this account. If Advanced Data "
                 "Protection is on, turn on 'Access iCloud Data on the Web' in Settings > [your "
-                "name] > iCloud on your iPhone, then sign in again.")
+                "name] > iCloud on your iPhone.")
     detail = f" ({reasons[-1]})" if reasons else ""
-    return (f"Apple didn't open iCloud Photos for this sign-in{detail}. {ADP_APPROVAL} Otherwise "
-            "wait a minute: it usually works on the next try. Sign in again, and Apple will send "
-            "a new code.")
+    return f"Apple didn't open iCloud Photos yet{detail}. {ADP_APPROVAL}"
+
+
 DOWNLOAD_TRIES = 3
 # Apple's signed download links stop working after about an hour. Re-read the
 # whole library (one pass: ~1 minute per 2,000 items) a little before that,

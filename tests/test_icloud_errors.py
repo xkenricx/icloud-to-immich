@@ -61,7 +61,7 @@ class PhotosRefusedTest(unittest.TestCase):
         self.assertIn("Advanced Data Protection", msg)
         self.assertIn("Allow", msg)
         self.assertIn("Unable to request PCS access!", msg)        # Apple's reason, for support
-        self.assertIn("sign in again", msg.lower())
+        self.assertNotIn("new code", msg.lower())                    # the sign-in is kept now
 
     def test_library_still_being_prepared_for_the_web(self):
         msg = self.message(wrapped(

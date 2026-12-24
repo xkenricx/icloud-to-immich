@@ -147,6 +147,13 @@
         <p class="fine">Use <b>Advanced Data Protection</b>? After you click Verify, your iPhone, iPad or Mac asks once more to allow access to your iCloud data on the web. Tap <b>Allow</b>. Then give it up to a minute.</p>
         <button class="link" id="code-restart" type="button">No code, or it stopped working? Start over to get a new one</button>
       </form>
+      <!-- Signed in, but Apple hasn't opened iCloud Photos yet: keep the sign-in and check again -->
+      <div id="photos-wait" hidden>
+        <p><b>You're signed in.</b> <span id="photos-wait-why"></span></p>
+        <p class="note" id="photos-wait-auto"></p>
+        <div class="row"><button class="primary" id="photos-retry" type="button">Check again</button><span class="err" id="photos-retry-err"></span></div>
+        <button class="link" id="photos-restart" type="button">Start over with a new code</button>
+      </div>
       <div class="ok-line" id="icloud-ok" hidden><span class="tick">✓</span> <span id="icloud-desc"></span></div>
       </div>
     </div>

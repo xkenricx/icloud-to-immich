@@ -143,6 +143,27 @@
   });
   bindForm($("f-code"), async (v) => { await api("/api/icloud/code", v); $("f-code").reset(); });
 
+  // ---------- 2b: signed in, but Apple hasn't opened iCloud Photos yet ----------
+  // Real runs: right after a good code Apple can still be preparing the library, and a
+  // minute later it's ready. The sign-in stays; check again instead of asking for a code.
+  const AUTO_CHECKS = 10, CHECK_EVERY = 30;        // about 5 minutes of automatic checks
+  let checkingPhotos = false;
+  async function checkPhotos() {
+    if (checkingPhotos) return;
+    checkingPhotos = true;
+    $("photos-retry-err").textContent = "";
+    render();
+    try { await api("/api/icloud/retry", {}); }
+    catch (x) { $("photos-retry-err").textContent = x.message; }
+    finally { checkingPhotos = false; await poll(); }
+  }
+  $("photos-retry").onclick = checkPhotos;
+  $("photos-restart").onclick = () => act($("photos-restart"), $("photos-retry-err"), async () => {
+    await api("/api/icloud/restart", {});
+    if (lastAppleId) $("f-signin").apple_id.value = lastAppleId;
+    setTimeout(() => $("f-signin").password.focus(), 50);
+  });
+
   // ---------- 2: or Google Photos, from a Takeout export ----------
   let sourceSynced = false;            // the server has been told this browser's last choice
   let googleLooked = false, googleFound = null;
@@ -441,8 +462,10 @@
       }
     }
     document.querySelectorAll("input[name=source]").forEach((r) => { r.checked = r.value === S.source; });
-    show($("source-pick"), !sourceDone);
-    $("source-title").textContent = icloudDone ? "Sign in to iCloud" : googleDone ? "Your Google Photos export"
+    // Not while partway through an Apple sign-in (code sent, or waiting for Photos).
+    const midSignIn = !google && ["needs_2fa", "photos_waiting"].includes(S.icloud.status);
+    show($("source-pick"), !sourceDone && !midSignIn);
+    $("source-title").textContent = icloudDone || midSignIn ? "Sign in to iCloud" : googleDone ? "Your Google Photos export"
       : "Where are your photos now?";
     show($("src-icloud"), !google);
     show($("src-google"), google);
@@ -456,7 +479,7 @@
         : " (your Downloads folder is fine)";
       $("f-google").folder.placeholder = server ? `${S.google.root}/your-name` : "For example C:\\Users\\you\\Downloads";
       $("google-hint").textContent = server
-        ? (found.length ? "" : `Nothing found in ${S.google.root} yet. Put the zip files there (a folder per person is fine), then click Look again.`)
+        ? (found.length ? "" : `Nothing found in ${S.google.root} yet. This page runs on your server, so it can only read files that are on the server, in the folder mapped to ${S.google.root} in your compose file (a folder per person is fine). It can't open files on the computer you're using. To copy straight from this computer instead, use the Windows or Mac app.`)
         : (found.length ? "" : "No Takeout zip files in your Downloads folder yet. If you saved them somewhere else, type that folder here.");
       if (googleDone) {
         const g = S.google;
@@ -471,12 +494,22 @@
     if (S.icloud.status === "signed_out" && p.phase === "error" && /sign-in has expired/.test(p.message || "")) {
       if (!signinErr.textContent) signinErr.textContent = p.message;
     }
-    // The code worked but iCloud Photos didn't open: the server sent us back here.
-    if (S.icloud.status === "signed_out" && S.icloud.error && !signinErr.textContent) {
-      signinErr.textContent = S.icloud.error;
-      if (lastAppleId && !$("f-signin").apple_id.value) $("f-signin").apple_id.value = lastAppleId;
-    }
     show($("f-code"), !google && S.icloud.status === "needs_2fa");
+    const waitingForPhotos = !google && S.icloud.status === "photos_waiting";
+    show($("photos-wait"), waitingForPhotos);
+    if (waitingForPhotos) {
+      const checks = S.icloud.checks || 0, ago = S.icloud.checked_ago ?? 0;
+      const auto = checks < AUTO_CHECKS;
+      $("photos-wait-why").textContent = S.icloud.error || "";
+      $("photos-retry").disabled = checkingPhotos;
+      $("photos-retry").textContent = checkingPhotos ? "Checking…" : "Check again";
+      $("photos-wait-auto").textContent = checkingPhotos
+        ? "Checking with Apple. This can take up to a minute."
+        : auto
+          ? `The app checks again by itself in ${Math.max(0, CHECK_EVERY - ago)} seconds (check ${checks + 1} of ${AUTO_CHECKS}). Keep this page open. No new code is needed.`
+          : "Still not ready. Try Check again in a few minutes: you stay signed in, so no new code is needed.";
+      if (auto && !checkingPhotos && ago >= CHECK_EVERY && !document.hidden) checkPhotos();
+    }
     show($("icloud-ok"), icloudDone);
     $("code-hint").innerHTML = S.icloud.delivery === "sms"
       ? "Apple sent a 6-digit code to your phone by text message. Type it below."

@@ -118,26 +118,47 @@ class SharedServerTest(unittest.TestCase):
         self.assertEqual(self.call(other, "/api/state")[1]["past"], [])           # sees nothing
         self.assertEqual(self.call(other, "/api/state", runs="0" * 16)[1]["past"], [])
 
-    def test_photos_refused_after_a_good_code_goes_back_to_sign_in(self):
-        """A real run: the code worked, Apple refused Photos, and the page kept asking for
-        the used-up code with no way to get a new one."""
+    def test_photos_not_ready_after_a_good_code_keeps_the_sign_in(self):
+        """Real runs: the code worked, Apple said Photos wasn't ready ("still getting your
+        library ready"), and a minute later it was. Going back to the Apple ID form meant a
+        second code; now the sign-in stays and the page checks again."""
         from app.icloud import ICloudError
-        sid = "refused-photos-session-0001"
+        sid = "photos-not-ready-session-01"
         self.assertEqual(self.call(sid, "/api/immich", {"url": "192.168.1.10:2283",
                                                          "email": "dave@home", "password": "pw"})[0], 200)
         self.call(sid, "/api/icloud/signin", {"apple_id": "dave@icloud.com", "password": "pw"})
-        with mock.patch.object(self.demo.DemoICloud, "check_photos_access",
-                               side_effect=ICloudError("Couldn't open iCloud Photos: Service Unavailable")):
+        not_ready = ICloudError("Apple is still getting your photo library ready for the web.")
+        with mock.patch.object(self.demo.DemoICloud, "check_photos_access", side_effect=not_ready):
             code, body = self.call(sid, "/api/icloud/code", {"code": "123456"})
-        self.assertEqual(code, 400)
-        state = self.call(sid, "/api/state")[1]
-        self.assertEqual(state["icloud"]["status"], "signed_out")          # back at the Apple ID form
-        self.assertIn("Service Unavailable", state["icloud"]["error"])     # with the reason shown there
-        # signing in again works and clears the message
-        self.call(sid, "/api/icloud/signin", {"apple_id": "dave@icloud.com", "password": "pw"})
-        self.assertEqual(self.call(sid, "/api/icloud/code", {"code": "123456"})[0], 200)
-        state = self.call(sid, "/api/state")[1]
-        self.assertEqual((state["icloud"]["status"], state["icloud"]["error"]), ("signed_in", ""))
+            self.assertEqual((code, body["result"]), (200, "waiting"))
+            state = self.call(sid, "/api/state")[1]["icloud"]
+            self.assertEqual(state["status"], "photos_waiting")             # still signed in
+            self.assertIn("ready for the web", state["error"])
+            self.assertEqual(state["checks"], 1)
+            # still not ready on the next check: stays waiting, counts the check
+            self.assertEqual(self.call(sid, "/api/icloud/retry", {})[1]["result"], "waiting")
+            self.assertEqual(self.call(sid, "/api/state")[1]["icloud"]["checks"], 2)
+        # Apple is ready now: the same sign-in opens Photos, with no new code
+        self.assertEqual(self.call(sid, "/api/icloud/retry", {})[1]["result"], "ok")
+        state = self.call(sid, "/api/state")[1]["icloud"]
+        self.assertEqual((state["status"], state["error"], state["checks"]), ("signed_in", "", 0))
+        self.call(sid, "/api/quit", {})
+
+    def test_start_over_while_waiting_for_photos(self):
+        from app.icloud import ICloudError
+        sid = "photos-wait-restart-sess-01"
+        self.call(sid, "/api/immich", {"url": "192.168.1.10:2283", "email": "fay@home", "password": "pw"})
+        self.call(sid, "/api/icloud/signin", {"apple_id": "fay@icloud.com", "password": "pw"})
+        with mock.patch.object(self.demo.DemoICloud, "check_photos_access", side_effect=ICloudError("not yet")):
+            self.call(sid, "/api/icloud/code", {"code": "123456"})
+        overview = urllib.request.Request(self.base + "/api/overview", headers={"X-Token": "k" * 32})
+        with urllib.request.urlopen(overview, timeout=10) as r:
+            self.assertGreaterEqual(json.loads(r.read())["signed_in"], 1)   # updates wait for this person
+        self.assertEqual(self.call(sid, "/api/icloud/restart", {})[0], 200)
+        state = self.call(sid, "/api/state")[1]["icloud"]
+        self.assertEqual((state["status"], state["checks"]), ("signed_out", 0))
+        # and a retry with nothing to retry is refused politely
+        self.assertEqual(self.call(sid, "/api/icloud/retry", {})[0], 400)
         self.call(sid, "/api/quit", {})
 
     def test_start_over_from_the_code_screen(self):
