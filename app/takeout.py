@@ -27,9 +27,16 @@ from .icloud import ICloudError, ICloudSessionExpired, Item, Part
 
 CHUNK = 1 << 20
 
-IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".gif", ".webp", ".tif", ".tiff",
-             ".bmp", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".raf", ".rw2", ".avif"}
-VIDEO_EXT = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".mp"}
+# Everything Immich accepts (its own list of image and video types), so no photo or video
+# Google kept is left behind. Anything else in the export is counted and named in step 3,
+# never skipped silently.
+IMAGE_EXT = {".jpg", ".jpeg", ".jpe", ".heic", ".heif", ".hif", ".png", ".gif", ".webp", ".avif",
+             ".tif", ".tiff", ".bmp", ".jxl", ".jp2", ".psd", ".svg", ".insp",
+             ".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".orf", ".ori",
+             ".raf", ".rw2", ".rwl", ".pef", ".srw", ".x3f", ".3fr", ".ari", ".cap", ".cin", ".dcr",
+             ".erf", ".fff", ".iiq", ".k25", ".kdc", ".mrw", ".raw"}
+VIDEO_EXT = {".mov", ".mp4", ".m4v", ".3gp", ".3gpp", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".m2t",
+             ".mpg", ".mpeg", ".mpe", ".wmv", ".flv", ".vob", ".mxf", ".insv", ".mp"}
 MEDIA_EXT = IMAGE_EXT | VIDEO_EXT
 
 # Google's "-edited" suffix is translated into the account's language.
@@ -139,6 +146,10 @@ class ScanReport:
     files: int = 0
     with_photo: int = 0          # Live Photo videos and edited versions, kept with their photo
     album_copies: int = 0        # files of the copies Google puts in album folders, counted once
+    # Files that are neither photos/videos Immich takes nor Google's info files: not copied,
+    # but counted and named (".mod": 3), so nothing is left behind without a word.
+    other_files: int = 0
+    other_types: dict = field(default_factory=dict)
 
 
 def _stem_ext(name: str) -> tuple[str, str]:
@@ -262,6 +273,11 @@ class TakeoutSource:
             media = {name: _Media(folder, name, e) for name, e in files.items() if _is_media(name)}
             sidecars = [(name, e) for name, e in files.items()
                         if name.lower().endswith(".json") and name != "metadata.json"]
+            for name in files:
+                if not _is_media(name) and not name.lower().endswith(".json"):
+                    ext = PurePosixPath(name).suffix.lower() or "(no type)"
+                    rep.other_files += 1
+                    rep.other_types[ext] = rep.other_types.get(ext, 0) + 1
 
             def tick(i: int, base: int = done, cap: int = len(media)) -> None:
                 progress(base + min(i, cap), total)

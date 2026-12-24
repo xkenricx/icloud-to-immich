@@ -177,6 +177,29 @@ class TakeoutProblemsTest(unittest.TestCase):
             with self.assertRaisesRegex(TakeoutError, "Google Photos"):
                 TakeoutSource(d).delete("x")
 
+    def test_every_type_immich_takes_is_copied_and_the_rest_is_named(self):
+        # .mpg and .wmv (old cameras, Windows) used to be skipped without a word.
+        with tempfile.TemporaryDirectory() as d:
+            files = {
+                "Photos from 2006/MOV00012.MPG": body("m"),
+                "Photos from 2006/MOV00012.MPG.supplemental-metadata.json": side("MOV00012.MPG", 1150000000),
+                "Photos from 2006/clip.wmv": body("w"),
+                "Photos from 2006/clip.wmv.supplemental-metadata.json": side("clip.wmv", 1150000100),
+                "Photos from 2006/IMGP0001.PEF": body("p"),                   # Pentax RAW
+                "Photos from 2006/MOV001.MOD": body("x"),                     # camcorder, Immich can't take it
+                "Photos from 2006/notes.txt": b"hello",
+            }
+            with zipfile.ZipFile(Path(d) / "takeout-20261224T000000Z-001.zip", "w") as z:
+                for name, data in files.items():
+                    z.writestr(ROOT + name, data)
+            src = TakeoutSource(d)
+            src.check()
+            items = {i.filename: i for i in src.scan(lambda n, t: None)}
+            self.assertEqual(sorted(items), ["IMGP0001.PEF", "MOV00012.MPG", "clip.wmv"])
+            self.assertEqual((items["MOV00012.MPG"].kind, items["clip.wmv"].kind), ("video", "video"))
+            self.assertEqual(src.report.other_files, 2)
+            self.assertEqual(src.report.other_types, {".mod": 1, ".txt": 1})
+
     def test_album_copy_with_a_different_edited_file_stays_consistent(self):
         # Real export: the photo sits in its year folder and in an album, each with its
         # own -edited copy, one byte apart. The merged item listed the album's edited

@@ -756,14 +756,22 @@
       // photos. Say where the difference went, so nothing looks lost.
       const rep = google && S.google.report;
       const extra = rep ? rep.files - rep.items : 0;
-      show($("files-line"), extra > 0);
-      if (extra > 0) {
+      const other = rep ? rep.other_files || 0 : 0;
+      show($("files-line"), extra > 0 || other > 0);
+      if (extra > 0 || other > 0) {
         const bits = [];
         const one = (n, a, b) => `${num(n)} ${n === 1 ? a : b}`;
         if (rep.album_copies) bits.push(one(rep.album_copies, "is an extra copy", "are extra copies") + " Google puts in album folders, counted once");
         if (rep.with_photo) bits.push(one(rep.with_photo, "is a Live Photo video or edited version", "are Live Photo videos and edited versions") + ", kept with their photo");
         if (rep.trashed_skipped) bits.push(one(rep.trashed_skipped, "was in Google's trash, so it's skipped", "were in Google's trash, so they're skipped"));
-        $("files-line").textContent = `Your export has ${num(rep.files)} photo and video files for ${num(rep.items)} photos and videos: ${bits.join("; ")}.`;
+        let text = extra > 0 ? `Your export has ${num(rep.files)} photo and video files for ${num(rep.items)} photos and videos: ${bits.join("; ")}.` : "";
+        if (other > 0) {
+          // Named, never skipped silently: types Immich doesn't take (or that aren't photos).
+          const types = Object.entries(rep.other_types || {}).sort((a, b) => b[1] - a[1])
+            .slice(0, 6).map(([t, n]) => `${t} ×${num(n)}`).join(", ");
+          text += `${text ? " " : ""}${one(other, "other file isn't", "other files aren't")} a photo or video type Immich takes, so ${other === 1 ? "it isn't" : "they aren't"} copied: ${types}.`;
+        }
+        $("files-line").textContent = text;
       }
       const range = sum.in_scope && sum.first ? `From ${sum.first} to ${sum.last}. ` : "";
       $("albums-line").textContent = !sum.in_scope ? `Nothing in ${google ? "your Google export" : "iCloud"} matches this choice. Try another one.`
