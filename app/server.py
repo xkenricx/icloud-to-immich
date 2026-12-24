@@ -255,6 +255,11 @@ class App:
         except ValueError:
             self.close_google()
             raise
+        if self.state:     # so "welcome back" can say which files to choose again
+            names = sorted(z["name"] for z in src.zip_info)
+            self.state.set_meta("takeout", json.dumps({
+                "zips": len(names), "exported": info.get("exported"),
+                "first": names[0] if names else "", "last": names[-1] if names else ""}))
         return {**info, "page": src.page}
 
     def browser_source(self) -> BrowserTakeout:

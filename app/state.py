@@ -7,6 +7,7 @@ Holds only ids, filenames, sizes, checksums and statuses: never media or credent
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import sys
@@ -62,10 +63,17 @@ def past_runs(only: set[str] | None = None) -> list[dict]:
         copied = counts.get("verified", 0) + counts.get("deleted", 0)
         if not copied:
             continue
+        try:
+            takeout = json.loads(meta.get("takeout") or "null")
+        except ValueError:
+            takeout = None
         out.append({
             "run_id": f.stem,
             "account": meta.get("account", ""),
             "immich": meta.get("immich", ""),
+            # Runs from before "kind" was saved: Google runs always carry this label.
+            "kind": meta.get("kind") or ("google" if meta.get("account") == "your Google Photos export" else "icloud"),
+            "takeout": takeout if isinstance(takeout, dict) else None,    # the zips chosen last time
             "copied": copied,
             "remaining": counts.get("pending", 0) + counts.get("failed", 0),
             "freed": counts.get("deleted", 0),
@@ -109,8 +117,12 @@ class State:
         # Only a masked hint of the account, for the "welcome back" message.
         self.db.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
                             [("account", label if label is not None else mask_email(apple_id)),
-                             ("immich", immich_url)])
+                             ("immich", immich_url),
+                             ("kind", "google" if apple_id.startswith("google|") else "icloud")])
         self.db.commit()
+
+    def set_meta(self, key: str, value: str) -> None:
+        self._x("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
 
     def _x(self, sql: str, args=()):
         with self._lock:

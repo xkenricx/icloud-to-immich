@@ -186,7 +186,8 @@
   function renderGoogleFound() {
     const box = $("google-found"), input = $("f-google").folder;
     const found = (googleFound && googleFound.found) || [];
-    $("google-how").open = !found.length;     // the steps matter most before there's an export
+    // The steps matter most before there's an export; not for someone carrying on.
+    $("google-how").open = !found.length && !pastGoogle();
     if (!found.length) { box.innerHTML = ""; render(); return; }
     const line = (f) => {
       const what = f.unzipped ? "unzipped export"
@@ -226,6 +227,10 @@
       $("g-pick-text").textContent = text;
       $("g-pick-bar").style.width = `${Math.round(Math.min(1, frac || 0) * 100)}%`;
     }
+  }
+  // Saved progress from an earlier Google run, if this browser has one.
+  function pastGoogle() {
+    return ((S && S.past) || []).find((r) => r.kind === "google") || null;
   }
   function missingParts(names) {
     const byStamp = {};
@@ -592,7 +597,8 @@
         `<b>${num(past.copied)}</b> photos and videos are already safely in Immich` +
         (past.remaining ? ` and <b>${num(past.remaining)}</b> haven't been copied yet.` : ", and nothing is left to copy.") +
         (past.freed ? ` ${num(past.freed)} have been freed from iCloud.` : "") +
-        ` Carry on below. Nothing will be copied twice.`;
+        (past.kind === "google" ? " To carry on, choose your Takeout files again in step 2. Nothing will be copied twice."
+          : " Carry on below. Nothing will be copied twice.");
     }
 
     // Header and wording follow where the photos come from
@@ -649,6 +655,16 @@
       $("g-missing").textContent = missing.length
         ? `Some parts look missing: ${missing.join(", ")}. Photos in those parts aren't included.` : "";
       show($("google-old-immich"), S.immich.connected && !S.immich.keeps_info);
+      // Coming back: the browser can't reopen the files by itself, so say plainly that
+      // the same files need choosing again (and which), instead of first-time steps.
+      const back = pastGoogle();
+      const last = back && back.takeout;
+      $("g-choose").textContent = back ? "Choose your Takeout files again" : "Choose your Takeout files";
+      $("g-pick-note").textContent = back
+        ? `Choose the same Takeout files as last time, every part` +
+          (last && last.zips ? ` (${num(last.zips)} zip file${last.zips === 1 ? "" : "s"}${last.exported ? `, exported ${niceDate(last.exported)}` : ""})` : "") +
+          `. Your browser can't reopen them by itself once the page has been closed. Photos already in Immich aren't copied again. Keep this page open until the copy is done.`
+        : "Select every part (takeout-…-001.zip, -002.zip, …), or drag them onto this page. They stay on this computer: the app reads each photo from them while it copies, so there's nothing to move first. Keep this page open until the copy is done.";
       if (fromHere && pageFiles && !serving) serveFiles();
       if (!googleDone && !googleLooked && immichDone) lookForGoogle();
       const found = (googleFound && googleFound.found) || [];

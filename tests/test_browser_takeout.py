@@ -376,6 +376,12 @@ class ServerBrowserFlowTest(unittest.TestCase):
         stop.set()
         self.assertEqual((s["summary"]["verified"], s["summary"]["in_scope"]), (9, 9), s["progress"]["log"])
         self.assertEqual(s["google"]["browser"], True)
+        # "welcome back" knows it's a Google run and which files to choose again
+        from app.state import past_runs
+        back = [r for r in past_runs() if r["kind"] == "google"]
+        self.assertEqual(len(back), 1)
+        self.assertEqual(back[0]["takeout"], {"zips": 2, "exported": info["exported"],
+                                              "first": zips[0]["name"], "last": zips[-1]["name"]})
         # the same files chosen again (a reload) re-attach instead of starting over
         code, res = self.call(sid, "/api/google/browser/open", {"zips": zips, "entries": entries})
         self.assertEqual((code, res["attached"]), (200, True))
