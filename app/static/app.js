@@ -601,6 +601,11 @@
     $("lede").textContent = google
       ? "Copy your Google Photos library into your own Immich server from a Google Takeout export, and check that every file arrived intact. Then see which months are safe to delete from Google Photos."
       : "Copy your iCloud photos and videos into your own Immich server and check that every file arrived intact. Then, only if you want to, free up the space in iCloud and on your iPhone.";
+    $("scan-what").textContent = google ? "Reading your Google Photos export…" : "Reading your iCloud library…";
+    $("scan-note").textContent = google ? "This takes a few seconds, up to a minute for a very large export."
+      : "This takes about a minute per 2,000 photos.";
+    $("scan-start").textContent = google ? "Read my Google Photos export" : "Read my iCloud library";
+    $("mode-all-desc").textContent = google ? "Your whole Google Photos export." : "Your whole iCloud photo library.";
 
     // 1 Immich: pre-fill the address (and email) so nobody retypes them
     if (!prefilled) {

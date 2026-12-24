@@ -245,9 +245,10 @@ class TakeoutSource:
             folders.setdefault(folder, {})[name] = e
 
         merged: dict[tuple, Item] = {}
-        total = len(folders)
-        for n, (folder, files) in enumerate(sorted(folders.items()), 1):
-            progress(n, total)
+        # Progress counts photo and video files, the same number step 2 shows.
+        total, done = sum(1 for rel in self._entries if _is_media(rel)), 0
+        progress(0, total)
+        for folder, files in sorted(folders.items()):
             album = None
             meta = files.get("metadata.json")
             if meta is not None:
@@ -256,7 +257,10 @@ class TakeoutSource:
             media = {name: _Media(folder, name, e) for name, e in files.items() if _is_media(name)}
             sidecars = [(name, e) for name, e in files.items()
                         if name.lower().endswith(".json") and name != "metadata.json"]
-            for item in self._folder_items(folder, media, sidecars):
+
+            def tick(i: int, base: int = done, cap: int = len(media)) -> None:
+                progress(base + min(i, cap), total)
+            for item in self._folder_items(folder, media, sidecars, tick):
                 key = (item.info.get("title", item.filename).lower(),
                        int(item.taken.timestamp()), item.parts[0].size)
                 if key in merged:                       # same photo in a year folder and an album
@@ -274,41 +278,57 @@ class TakeoutSource:
                     target = merged[key] = item
                 if album and album not in target.albums:
                     target.albums.append(album)
+            done += len(media)
+            progress(done, total)
         items = sorted(merged.values(), key=lambda i: i.taken)
         rep.items = len(items)
         return items
 
-    def _folder_items(self, folder: str, media: dict[str, _Media], sidecars) -> list[Item]:
+    def _folder_items(self, folder: str, media: dict[str, _Media], sidecars,
+                      tick: Callable[[int], None] | None = None) -> list[Item]:
         rep = self.report
         out: list[Item] = []
+        # Look-ups built once per folder. Searching the whole folder for every photo
+        # made a 4,000-file folder take 17 s, and a big library many minutes.
+        videos: dict[str, list[_Media]] = {}             # stem -> videos with that stem, folder order
+        longs: list[tuple[str, _Media, str, str]] = []   # names long enough to be cut short
+        for name, m in media.items():
+            stem, ext = _stem_ext(name)
+            if ext.lower() in VIDEO_EXT:
+                videos.setdefault(stem, []).append(m)
+            if len(name) >= 40:
+                longs.append((name, m, stem, ext))
         # Photos before videos, so a Live Photo's image claims its .MOV before the
         # .MOV's own sidecar (if any) turns it into a separate video.
         def photo_first(s):
             return (PurePosixPath(_sidecar_title_key(s[0])).suffix.lower() in VIDEO_EXT, s[0])
-        for json_name, entry in sorted(sidecars, key=photo_first):
+        for i, (json_name, entry) in enumerate(sorted(sidecars, key=photo_first), 1):
+            if tick and i % 500 == 0:
+                tick(i)
             data = self._read_json(entry)
             if not data or "title" not in data:
                 continue
-            m = self._match(folder, json_name, data["title"], media)
+            m = self._match(folder, json_name, data["title"], media, longs)
             if m is None:
                 continue
             if data.get("trashed"):
                 m.used = True
                 rep.trashed_skipped += 1
                 continue
-            out.append(self._make_item(m, data, media))
+            out.append(self._make_item(m, data, media, videos))
         # files with no sidecar at all: still copied, never silently dropped
         for m in media.values():
             if m.used:
                 continue
             m.used = True
             rep.no_info_file += 1
-            it = self._make_item(m, None, media)
+            it = self._make_item(m, None, media, videos)
             it.info["no_info_file"] = True
             out.append(it)
         return out
 
-    def _match(self, folder: str, json_name: str, title: str, media: dict[str, _Media]) -> _Media | None:
+    def _match(self, folder: str, json_name: str, title: str, media: dict[str, _Media],
+               longs: list[tuple[str, _Media, str, str]]) -> _Media | None:
         stem, ext = _stem_ext(title)
         dup = DUP_JSON.match(json_name)
         want = f"{stem}({dup.group('n')}){ext}" if dup else title
@@ -320,16 +340,16 @@ class TakeoutSource:
         # truncated media name. Only names that long qualify, so a short
         # "IMG_1.jpg" can never be mistaken for "IMG_1 copy.jpg".
         wstem, wext = _stem_ext(want)
-        for name, m in media.items():
-            if m.used or len(name) < 40:
+        for name, m, s, e in longs:
+            if m.used:
                 continue
-            s, e = _stem_ext(name)
             if e.lower() == wext.lower() and wstem.startswith(s) and not _edited_base(name):
                 m.used = True
                 return m
         return None
 
-    def _make_item(self, m: _Media, data: dict | None, media: dict[str, _Media]) -> Item:
+    def _make_item(self, m: _Media, data: dict | None, media: dict[str, _Media],
+                   videos: dict[str, list[_Media]]) -> Item:
         rep = self.report
         stem, ext = _stem_ext(m.name)
         parts = [Part("original", m.name, m.entry.size)]
@@ -346,9 +366,8 @@ class TakeoutSource:
                 break
         # iPhone Live Photo uploaded to Google: IMG_1.HEIC + IMG_1.MOV
         if ext.lower() in IMAGE_EXT:
-            for name, v in media.items():
-                vs, ve = _stem_ext(name)
-                if vs == stem and ve.lower() in VIDEO_EXT and not v.used:
+            for v in videos.get(stem, ()):
+                if not v.used:
                     v.used = True
                     parts.append(Part("live_video", v.name, v.entry.size))
                     self._parts[(self._id_hint(m, data), "live_video")] = v.entry

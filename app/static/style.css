@@ -66,8 +66,10 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; }
 .err { color: var(--danger); font-size: 14px; }
 .fine { color: var(--muted); font-size: 14px; margin: 0; }
-.ok-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.tick { color: var(--ok); font-weight: 700; }
+/* Plain text flow, so a long line wraps right after the ✓ (as a wrapping flex row it
+   dropped the whole description below a lone ✓). */
+.ok-line { line-height: 1.6; }
+.tick { color: var(--ok); font-weight: 700; margin-right: 4px; }
 
 .help summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 .help p { font-size: 14px; color: var(--muted); }

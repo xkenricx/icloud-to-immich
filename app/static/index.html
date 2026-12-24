@@ -181,9 +181,9 @@
     <h2>Choose what to move</h2>
     <div class="body">
       <div id="scan-run" hidden>
-        <p>Reading your iCloud library… <span id="scan-count"></span></p>
+        <p><span id="scan-what">Reading your iCloud library…</span> <span id="scan-count"></span></p>
         <div class="bar"><i id="scan-bar"></i></div>
-        <p class="fine">This takes about a minute per 2,000 photos.</p>
+        <p class="fine" id="scan-note">This takes about a minute per 2,000 photos.</p>
       </div>
       <!-- Shown when the library hasn't been read and nothing is reading it: a scan
            that failed, or one that never started. Never a "Reading…" that isn't. -->
@@ -196,7 +196,7 @@
           <label class="choice"><input type="radio" name="mode" value="recent">
             <span><b>Try it first: just the last 30 days</b><small>A quick test. Check the result in Immich, then come back and choose more.</small></span></label>
           <label class="choice"><input type="radio" name="mode" value="all">
-            <span><b>Everything</b><small>Your whole iCloud photo library.</small></span></label>
+            <span><b>Everything</b><small id="mode-all-desc">Your whole iCloud photo library.</small></span></label>
           <label class="choice"><input type="radio" name="mode" value="older_than">
             <span><b>Only older photos</b><small>Keep recent ones on your phone. Move photos older than
               <select id="age" aria-label="How old">

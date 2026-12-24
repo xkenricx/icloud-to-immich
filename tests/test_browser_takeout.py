@@ -245,6 +245,43 @@ class BrowserTakeoutTest(unittest.TestCase):
         self.assertEqual((info["exported"], info["files"]), ("2026-12-01", 1))
         self.assertEqual(info["missing_parts"], ["takeout-20261201T101500Z-1-001.zip"])   # only 002 chosen
 
+    @staticmethod
+    def big_folder(n_photos: int) -> BrowserTakeout:
+        """One year folder: photos with info files, every third one a Live Photo with its .MOV."""
+        name, entries, texts = "takeout-20261201T000000Z-001.zip", [], []
+        for i in range(n_photos):
+            base = f"Takeout/Google Photos/Photos from 2019/IMG_{i:05d}"
+            photo = base + (".HEIC" if i % 3 == 0 else ".JPG")
+            entries.append({"zip": name, "path": photo, "size": 1000 + i, "mtime": 1700000000000})
+            if i % 3 == 0:
+                entries.append({"zip": name, "path": base + ".MOV", "size": 900, "mtime": 1700000000000})
+            entries.append({"zip": name, "path": photo + ".supplemental-metadata.json", "size": 200,
+                            "mtime": 1700000000000})
+            texts.append({"zip": name, "path": photo + ".supplemental-metadata.json", "text": json.dumps(
+                {"title": photo.rsplit("/", 1)[1], "photoTakenTime": {"timestamp": str(1560000000 + i)}})})
+        src = BrowserTakeout([{"name": name, "size": 1}], entries)
+        src.add_json(texts)
+        return src
+
+    def test_big_folders_read_quickly(self):
+        # Matching once searched the whole folder for every photo: 4,000 files took 17 s,
+        # a 25,000-photo library many minutes. With look-ups it is well under a second.
+        src = self.big_folder(6000)
+        t0 = time.monotonic()
+        items = src.scan(lambda done, total: None)
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(len(items), 6000)
+        self.assertEqual(sum(1 for it in items if any(p.role == "live_video" for p in it.parts)), 2000)
+
+    def test_progress_counts_the_photo_and_video_files(self):
+        src = self.big_folder(1200)               # 1,200 photos + 400 Live Photo videos
+        seen = []
+        src.scan(lambda done, total: seen.append((done, total)))
+        self.assertEqual(seen[0], (0, 1600))
+        self.assertEqual(seen[-1], (1600, 1600))
+        self.assertGreater(len(seen), 3)          # moves within a big folder, not only at its end
+        self.assertEqual(seen, sorted(seen))
+
 
 class ServerBrowserFlowTest(unittest.TestCase):
     """The whole thing over HTTP, the way the page talks to the server."""
