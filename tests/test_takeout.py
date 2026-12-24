@@ -207,12 +207,12 @@ class TakeoutProblemsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             files = {
                 "Family/metadata.json": json.dumps({"title": "Family"}).encode(),
-                "Family/20141026_175512.jpg": body("o"),
-                "Family/20141026_175512-edited.jpg": body("e") + b"!",          # one byte longer
-                "Family/20141026_175512.jpg.supplemental-metadata.json": side("20141026_175512.jpg", 1414371312),
-                "Photos from 2014/20141026_175512.jpg": body("o"),
-                "Photos from 2014/20141026_175512-edited.jpg": body("e"),
-                "Photos from 2014/20141026_175512.jpg.supplemental-metadata.json": side("20141026_175512.jpg", 1414371312),
+                "Family/20190615_101500.jpg": body("o"),
+                "Family/20190615_101500-edited.jpg": body("e") + b"!",          # one byte longer
+                "Family/20190615_101500.jpg.supplemental-metadata.json": side("20190615_101500.jpg", 1560593700),
+                "Photos from 2019/20190615_101500.jpg": body("o"),
+                "Photos from 2019/20190615_101500-edited.jpg": body("e"),
+                "Photos from 2019/20190615_101500.jpg.supplemental-metadata.json": side("20190615_101500.jpg", 1560593700),
             }
             with zipfile.ZipFile(Path(d) / "takeout-20261224T000000Z-001.zip", "w") as z:
                 for name, data in files.items():
