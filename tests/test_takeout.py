@@ -173,6 +173,32 @@ class TakeoutProblemsTest(unittest.TestCase):
             with self.assertRaisesRegex(TakeoutError, "Google Photos"):
                 TakeoutSource(d).delete("x")
 
+    def test_album_copy_with_a_different_edited_file_stays_consistent(self):
+        # Real export: the photo sits in its year folder and in an album, each with its
+        # own -edited copy, one byte apart. The merged item listed the album's edited
+        # size but downloaded the year folder's file, so it failed on size every time.
+        with tempfile.TemporaryDirectory() as d:
+            files = {
+                "Family/metadata.json": json.dumps({"title": "Family"}).encode(),
+                "Family/20141026_175512.jpg": body("o"),
+                "Family/20141026_175512-edited.jpg": body("e") + b"!",          # one byte longer
+                "Family/20141026_175512.jpg.supplemental-metadata.json": side("20141026_175512.jpg", 1414371312),
+                "Photos from 2014/20141026_175512.jpg": body("o"),
+                "Photos from 2014/20141026_175512-edited.jpg": body("e"),
+                "Photos from 2014/20141026_175512.jpg.supplemental-metadata.json": side("20141026_175512.jpg", 1414371312),
+            }
+            with zipfile.ZipFile(Path(d) / "takeout-20261224T000000Z-001.zip", "w") as z:
+                for name, data in files.items():
+                    z.writestr(ROOT + name, data)
+            src = TakeoutSource(d)
+            src.check()
+            items = src.scan(lambda n, t: None)
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0].albums, ["Family"])
+            for part in items[0].parts:
+                n, _ = src.download(items[0].id, part.role, Path(d) / "out.bin")
+                self.assertEqual(n, part.size, part.role)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -231,8 +231,10 @@ class Engine:
             try:
                 size, sha1 = self.icloud.download(item.id, part.role, dest)
                 if part.size and size != part.size:
-                    raise ICloudError(f"Download of {part.filename} didn't match the size iCloud "
-                                      f"reported ({size} vs {part.size} bytes).")
+                    where = "the Google export lists" if getattr(self.icloud, "kind", "") == "google" \
+                        else "iCloud reported"
+                    raise ICloudError(f"Download of {part.filename} didn't match the size {where} "
+                                      f"({size} vs {part.size} bytes).")
                 # Already in Immich with exactly these bytes (e.g. imported earlier with
                 # immich-go or icloudpd)? Then use that copy instead of uploading again.
                 # The checksum is still verified below, so the delete rule is unchanged.

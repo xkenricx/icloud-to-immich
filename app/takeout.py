@@ -260,22 +260,29 @@ class TakeoutSource:
 
             def tick(i: int, base: int = done, cap: int = len(media)) -> None:
                 progress(base + min(i, cap), total)
-            for item in self._folder_items(folder, media, sidecars, tick):
+            for item, entries in self._folder_items(folder, media, sidecars, tick):
                 key = (item.info.get("title", item.filename).lower(),
                        int(item.taken.timestamp()), item.parts[0].size)
                 if key in merged:                       # same photo in a year folder and an album
                     rep.album_copies_merged += 1
                     target = merged[key]
                     # Keep every file either copy found (the edit or Live video may only
-                    # sit next to one of them). Same id, so downloads already resolve.
+                    # sit next to one of them). A file both copies have stays the one
+                    # already listed: their -edited files can differ (a real export had
+                    # two one byte apart), and the download must be the listed one.
                     have = {p.role for p in target.parts}
-                    target.parts += [p for p in item.parts if p.role not in have]
+                    for p in item.parts:
+                        if p.role not in have:
+                            target.parts.append(p)
+                            self._parts[(target.id, p.role)] = entries[p.role]
                     target.favorite = target.favorite or item.favorite
                     target.hidden = target.hidden or item.hidden
                     for k, v in item.info.items():
                         target.info.setdefault(k, v)
                 else:
                     target = merged[key] = item
+                    for role, e in entries.items():
+                        self._parts[(item.id, role)] = e
                 if album and album not in target.albums:
                     target.albums.append(album)
             done += len(media)
@@ -285,9 +292,11 @@ class TakeoutSource:
         return items
 
     def _folder_items(self, folder: str, media: dict[str, _Media], sidecars,
-                      tick: Callable[[int], None] | None = None) -> list[Item]:
+                      tick: Callable[[int], None] | None = None) -> list[tuple[Item, dict[str, _Entry]]]:
+        """Each item with the zip entry behind each of its parts. scan() registers the
+        entries only for the parts the merged item keeps."""
         rep = self.report
-        out: list[Item] = []
+        out: list[tuple[Item, dict[str, _Entry]]] = []
         # Look-ups built once per folder. Searching the whole folder for every photo
         # made a 4,000-file folder take 17 s, and a big library many minutes.
         videos: dict[str, list[_Media]] = {}             # stem -> videos with that stem, folder order
@@ -322,9 +331,9 @@ class TakeoutSource:
                 continue
             m.used = True
             rep.no_info_file += 1
-            it = self._make_item(m, None, media, videos)
+            it, entries = self._make_item(m, None, media, videos)
             it.info["no_info_file"] = True
-            out.append(it)
+            out.append((it, entries))
         return out
 
     def _match(self, folder: str, json_name: str, title: str, media: dict[str, _Media],
@@ -349,11 +358,11 @@ class TakeoutSource:
         return None
 
     def _make_item(self, m: _Media, data: dict | None, media: dict[str, _Media],
-                   videos: dict[str, list[_Media]]) -> Item:
+                   videos: dict[str, list[_Media]]) -> tuple[Item, dict[str, _Entry]]:
         rep = self.report
         stem, ext = _stem_ext(m.name)
         parts = [Part("original", m.name, m.entry.size)]
-        self._parts[(self._id_hint(m, data), "original")] = m.entry
+        entries = {"original": m.entry}
 
         # edited copy: IMG_1-edited.jpg next to IMG_1.jpg
         for suffix in EDITED_SUFFIXES:
@@ -361,7 +370,7 @@ class TakeoutSource:
             if ed and not ed.used:
                 ed.used = True
                 parts.append(Part("edited", ed.name, ed.entry.size))
-                self._parts[(self._id_hint(m, data), "edited")] = ed.entry
+                entries["edited"] = ed.entry
                 rep.edited += 1
                 break
         # iPhone Live Photo uploaded to Google: IMG_1.HEIC + IMG_1.MOV
@@ -370,7 +379,7 @@ class TakeoutSource:
                 if not v.used:
                     v.used = True
                     parts.append(Part("live_video", v.name, v.entry.size))
-                    self._parts[(self._id_hint(m, data), "live_video")] = v.entry
+                    entries["live_video"] = v.entry
                     rep.live_pairs += 1
                     break
 
@@ -396,7 +405,7 @@ class TakeoutSource:
         item = Item(id=self._id_hint(m, data), filename=m.name, kind=kind, taken=taken, parts=parts,
                     favorite=bool((data or {}).get("favorited")),
                     hidden=bool((data or {}).get("archived")), info=info)
-        return item
+        return item, entries
 
     def _id_hint(self, m: _Media, data: dict | None) -> str:
         """Stable across re-exports: original name + date + size, not which zip it was in."""
