@@ -750,8 +750,9 @@
       ];
       // Split, so it's clear when something really copies over: uploaded by this app,
       // versus found already in Immich (checked, not uploaded again).
-      if (sum.copied) st.push([num(sum.copied), "copied to Immich"]);
-      if (sum.verified - (sum.copied || 0)) st.push([num(sum.verified - (sum.copied || 0)), "already in Immich"]);
+      // Both show (even at 0) once anything is in Immich, so the split is always visible.
+      if (sum.verified) st.push([num(sum.copied || 0), "copied to Immich"]);
+      if (sum.verified) st.push([num(sum.verified - (sum.copied || 0)), "already in Immich"]);
       if (sum.deleted) st.push([num(sum.deleted), "freed from iCloud"]);
       $("stats").innerHTML = st.map(([a, b]) => `<div class="stat"><b>${a}</b><span>${b}</span></div>`).join("");
       $("stats").style.opacity = scopePending ? 0.45 : 1;
