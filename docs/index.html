@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCloud to Immich: move iCloud Photos and Google Photos into Immich</title>
+<meta name="description" content="A free, open-source wizard that moves your iCloud Photos or Google Photos library into your own Immich server. Every file is checked by checksum, then you can free up iCloud space. For Docker, Windows and Mac.">
+<link rel="canonical" href="https://xkenricx.github.io/icloud-to-immich/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="iCloud to Immich: move iCloud Photos and Google Photos into Immich">
+<meta property="og:description" content="A guided web wizard that copies every photo into your own Immich, checks each file, and helps you free up iCloud or Google storage. Free and open source.">
+<meta property="og:url" content="https://xkenricx.github.io/icloud-to-immich/">
+<meta property="og:image" content="https://xkenricx.github.io/icloud-to-immich/images/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "iCloud to Immich",
+  "description": "A guided web wizard that moves iCloud Photos or a Google Photos (Takeout) export into a self-hosted Immich server, checks every file by checksum, and can free up iCloud space afterwards.",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Windows, macOS, Linux (Docker)",
+  "url": "https://xkenricx.github.io/icloud-to-immich/",
+  "downloadUrl": "https://github.com/xkenricx/icloud-to-immich/releases/latest",
+  "codeRepository": "https://github.com/xkenricx/icloud-to-immich",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #16181d; --muted: #5d6573; --line: #dfe3ea;
+    --accent: #3b5bdb; --accent-ink: #ffffff; --ok: #1f8a4c; --soft: #eef1fb; --code: #f0f2f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317; --card: #1a1d23; --ink: #e8eaee; --muted: #9aa3b2; --line: #2c313a;
+      --accent: #7b93ff; --accent-ink: #0c0f1a; --ok: #4cc382; --soft: #1e2333; --code: #22262e;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6;
+         font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+  header.hero { padding: 56px 0 28px; }
+  .kicker { display: inline-block; font-size: 14px; font-weight: 600; color: var(--accent);
+            background: var(--soft); border-radius: 999px; padding: 4px 12px; margin-bottom: 14px; }
+  h1 { font-size: clamp(34px, 6vw, 54px); line-height: 1.08; margin: 0 0 14px; letter-spacing: -.02em; }
+  .lede { font-size: clamp(18px, 2.4vw, 21px); color: var(--muted); margin: 0 0 24px; max-width: 46em; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .btn { display: inline-block; text-decoration: none; font-weight: 600; padding: 11px 18px; border-radius: 10px;
+         border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .note { font-size: 14px; color: var(--muted); margin: 0; }
+  figure { margin: 26px 0 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--line); }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; }
+  section { padding: 34px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(24px, 3.4vw, 30px); line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
+  h3 { font-size: 18px; margin: 18px 0 6px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  ul.checks { list-style: none; padding: 0; margin: 0; }
+  ul.checks li { padding-left: 28px; position: relative; margin: 0 0 10px; }
+  ul.checks li::before { content: "✓"; position: absolute; left: 4px; color: var(--ok); font-weight: 800; }
+  ol.steps { padding-left: 22px; margin: 0; }
+  ol.steps li { margin: 0 0 8px; }
+  .grid > * { min-width: 0; }   /* lets the code block scroll inside its box on phones */
+  .table { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; background: var(--card);
+          border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 700; }
+  tr:last-child td { border-bottom: 0; }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+        overflow-x: auto; font-size: 14px; line-height: 1.5; margin: 12px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 0 0 10px; }
+  summary { font-weight: 600; cursor: pointer; }
+  details p { margin: 8px 0 2px; color: var(--muted); }
+  .warn { font-size: 15px; color: var(--muted); border-left: 3px solid var(--line); padding-left: 12px; }
+  footer { padding: 30px 0 46px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Free · open source · for Immich</span>
+    <h1>Move iCloud Photos and Google Photos into Immich</h1>
+    <p class="lede">iCloud to Immich is a guided web page that copies your whole library into your own
+      <a href="https://immich.app">Immich</a> server, checks that every file arrived intact, and then, only if you
+      want, frees up the space in iCloud. No command line, and no spare disk for your whole library.</p>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/xkenricx/icloud-to-immich">Get it on GitHub</a>
+      <a class="btn" href="#get-started">Run it on your server (Docker)</a>
+      <a class="btn" href="https://github.com/xkenricx/icloud-to-immich/releases/latest/download/iCloudToImmich.exe">Download for Windows</a>
+      <a class="btn" href="https://github.com/xkenricx/icloud-to-immich/releases/latest/download/iCloudToImmich-mac.zip">Download for Mac</a>
+    </div>
+    <p class="note">The Windows and Mac downloads aren't code-signed yet, so the first time you open them your computer
+      shows a warning. The <a href="https://github.com/xkenricx/icloud-to-immich#windows">one-time steps</a> are in the guide.</p>
+    <figure>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="images/4-copying-dark.png">
+        <img src="images/4-copying-light.png" width="1472" height="754"
+             alt="The copy step: a progress bar at 7,215 of 18,432 photos, 38.1 GB of 96.4 GB, about 2.2 hours left, with a Pause button">
+      </picture>
+      <figcaption>Copying: each file is uploaded to Immich and checked before the next one.</figcaption>
+    </figure>
+  </header>
+
+  <section id="icloud">
+    <div class="grid">
+      <div>
+        <h2>Move iCloud Photos to Immich</h2>
+        <ul class="checks">
+          <li><b>Every file is checked.</b> After each upload, the app asks Immich for the file's checksum and
+            compares it with what Apple sent.</li>
+          <li><b>No spare disk needed.</b> Photos pass through one at a time on their way from Apple to your Immich.</li>
+          <li><b>Keeps what matters.</b> Live Photos keep their motion, edited photos keep their original, albums are
+            recreated, favorites stay favorites, and hidden photos go to Archive.</li>
+          <li><b>Pause any time.</b> Stop and continue later. Nothing is copied twice, and photos already in your
+            Immich (from immich-go, for example) are checked, not uploaded again.</li>
+          <li><b>One install for the household.</b> Everyone signs in to their own Immich and iCloud, privately.</li>
+        </ul>
+      </div>
+      <figure>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/3-choose-dark.png">
+          <img src="images/3-choose-light.png" width="1472" height="1190"
+               alt="Choose what to move: try the last 30 days first, everything, only older photos, or a specific period, with the library's counts">
+        </picture>
+        <figcaption>Choose everything, a test month, or only older photos.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="google-photos">
+    <div class="grid">
+      <div>
+        <h2>Move Google Photos to Immich</h2>
+        <p>Google doesn't let apps read your whole library, so the app works from a
+          <b>Google Takeout</b> export: the zip files Google lets you download.</p>
+        <ul class="checks">
+          <li><b>Nothing to copy to your server first.</b> Choose the zip files right where you downloaded them. The
+            app reads each photo from them while it copies.</li>
+          <li><b>Every file is checked</b> in Immich, the same as for iCloud.</li>
+          <li><b>Albums, captions and locations</b> come along, and Live Photos keep their motion.</li>
+          <li><b>A month-by-month guide</b> shows which months are safe to delete in Google Photos.</li>
+        </ul>
+      </div>
+      <figure>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/2-google-export-dark.png">
+          <img src="images/2-google-export-light.png" width="1376" height="790"
+               alt="Step 2 with Google Photos chosen: a Choose your Takeout files button; the files stay on this computer">
+        </picture>
+        <figcaption>Choose your Takeout zips straight from Downloads.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="free-up-space">
+    <div class="grid">
+      <div>
+        <h2>Free up iCloud storage, safely</h2>
+        <p>The optional last step deletes photos from iCloud, which also removes them from your iPhone, iPad and
+          Mac. It only offers photos whose <b>every file</b> is confirmed in Immich, checks each one again right before
+          it goes, and asks you to type <code>DELETE</code> first. Not sure yet? Skip it: your photos stay in iCloud
+          and in Immich.</p>
+      </div>
+      <figure>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/5-free-up-space-dark.png">
+          <img src="images/5-free-up-space-light.png" width="1472" height="1036" alt="The free up space step, listing how many photos are confirmed in Immich and can be deleted from iCloud">
+        </picture>
+      </figure>
+    </div>
+  </section>
+
+  <section id="how-it-works">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><b>Sign in to your Immich</b> with your Immich email and password (or an API key).</li>
+      <li><b>Say where your photos are:</b> sign in to iCloud with your Apple ID and the code Apple sends, or choose
+        your Google Takeout files.</li>
+      <li><b>Choose what to move:</b> everything, a test month, or only older photos.</li>
+      <li><b>Copy to Immich.</b> Each file is uploaded and checked. You can pause and continue any time.</li>
+      <li><b>Free up space</b> (optional): in iCloud for photos confirmed in Immich, or month by month in Google Photos.</li>
+      <li><b>Finish</b> and sign out.</li>
+    </ol>
+  </section>
+
+  <section id="safety">
+    <h2>Is it safe to give it my Apple ID?</h2>
+    <ul class="checks">
+      <li><b>It runs only on your own computer or server.</b> It talks to Apple and to your Immich, and nothing else.
+        No developer server, no account, no tracking.</li>
+      <li><b>Your Apple password is never saved.</b> It's held in memory just long enough to sign in.</li>
+      <li><b>Other people on your network can't use it.</b> The page needs its access key, and each browser gets its
+        own private session.</li>
+      <li><b>It's open source</b> (MIT), and the downloads are built from the code by GitHub Actions, in public.</li>
+    </ul>
+    <p class="warn">Not affiliated with Apple, Google or Immich. The app reaches iCloud through an unofficial connection
+      that Apple could change at any time. It's free software with no warranty, so keep a backup you trust.</p>
+  </section>
+
+  <section id="compare">
+    <h2>How it compares</h2>
+    <div class="table">
+      <table>
+        <tr><th></th><th>iCloud to Immich</th><th>icloudpd + an Immich importer</th></tr>
+        <tr><td>How you use it</td><td>A guided web page</td><td>Command line</td></tr>
+        <tr><td>Free disk space needed</td><td>A few files at a time</td><td>Your whole library, copied in two stages</td></tr>
+        <tr><td>Checks each file arrived in Immich intact</td><td>Yes, by checksum, for every file</td><td>Up to you</td></tr>
+        <tr><td>Frees up iCloud space</td><td>Optional, only photos verified in Immich</td><td>icloudpd can delete after downloading, but it can't know what's in Immich</td></tr>
+        <tr><td>Best for</td><td>A one-time move, and people who aren't technical</td><td>Ongoing scheduled backups and scripting</td></tr>
+      </table>
+    </div>
+    <p class="note">For a nightly backup that keeps running,
+      <a href="https://github.com/icloud-photos-downloader/icloud_photos_downloader">icloudpd</a> is an excellent tool.</p>
+  </section>
+
+  <section id="get-started">
+    <h2>Get started</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>On your server (recommended)</h3>
+        <p>Runs next to your Immich, for the whole household. Paste this into your server's "compose", "stack" or
+          "Install via YAML" screen (TrueNAS, Portainer, Synology, Unraid), or run <code>docker compose up -d</code>:</p>
+<pre><code>services:
+  icloud-to-immich:
+    image: ghcr.io/xkenricx/icloud-to-immich:latest
+    container_name: icloud-to-immich
+    restart: unless-stopped
+    command: ["python", "main.py", "--host", "0.0.0.0",
+              "--port", "8080", "--no-browser"]
+    ports:
+      - "8120:8080"
+    volumes:
+      - data:/data
+volumes:
+  data:</code></pre>
+        <p>Then open the app's logs: the link to open, with its access key, is printed inside a box of
+          <code>=====</code> lines. <a href="https://github.com/xkenricx/icloud-to-immich#on-your-server">Full steps</a>.</p>
+      </div>
+      <div class="card">
+        <h3>On Windows or Mac</h3>
+        <p>To run it once from your computer:</p>
+        <div class="buttons">
+          <a class="btn primary" href="https://github.com/xkenricx/icloud-to-immich/releases/latest/download/iCloudToImmich.exe">Windows</a>
+          <a class="btn primary" href="https://github.com/xkenricx/icloud-to-immich/releases/latest/download/iCloudToImmich-mac.zip">Mac (Apple Silicon)</a>
+        </div>
+        <p class="note">Open it and your browser opens the app. The first time, Windows or macOS shows a warning
+          because the app isn't code-signed yet: <a href="https://github.com/xkenricx/icloud-to-immich#windows">Windows steps</a>,
+          <a href="https://github.com/xkenricx/icloud-to-immich#mac">Mac steps</a>.</p>
+        <h3>What you'll need</h3>
+        <ul class="checks">
+          <li>Your Immich address, email and password</li>
+          <li>For iCloud: your Apple ID, and <i>Access iCloud Data on the Web</i> turned on</li>
+          <li>For Google Photos: your Takeout zip files</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <details><summary>Is this a backup or a sync?</summary>
+      <p>Neither: it's for moving your library out of iCloud or Google Photos, once. You can run it again later to pick
+        up new photos.</p></details>
+    <details><summary>Does it ever delete anything from Immich?</summary>
+      <p>No. It only adds to Immich. The only thing it can delete is the iCloud copy of photos it has confirmed are in
+        Immich, and only after you type DELETE.</p></details>
+    <details><summary>Why can't it delete from Google Photos for me?</summary>
+      <p>Google doesn't offer apps any way to delete photos. The app shows which months are safe to delete and how to do
+        it in Google Photos.</p></details>
+    <details><summary>I already imported my photos with immich-go or icloudpd. Can I still use it?</summary>
+      <p>Yes. Photos already in Immich as exact copies are checked, not uploaded again, and can then be freed from
+        iCloud.</p></details>
+    <details><summary>Do I have to copy my Google export to the server first?</summary>
+      <p>No. Choose the zip files in the app and they stay where they are. Keep the page open, and the computer awake,
+        until the copy is done.</p></details>
+    <p class="note">More answers in the <a href="https://github.com/xkenricx/icloud-to-immich#faq">full guide</a> and
+      <a href="https://github.com/xkenricx/icloud-to-immich#common-problems">common problems</a>.</p>
+  </section>
+
+  <footer>
+    <p>iCloud to Immich is free and open source (MIT). If it saved you time, you can
+      <a href="https://ko-fi.com/xkendox">leave a tip on Ko-fi</a>: tips help pay for code signing.
+      <a href="https://github.com/xkenricx/icloud-to-immich/issues">Report a problem</a> ·
+      <a href="https://github.com/xkenricx/icloud-to-immich">Source on GitHub</a></p>
+    <p>Not affiliated with Apple, Google or Immich. iCloud is a trademark of Apple Inc. Google Photos is a trademark of Google LLC.</p>
+  </footer>
+
+</div>
+</body>
+</html>
