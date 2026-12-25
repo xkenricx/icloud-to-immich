@@ -59,6 +59,9 @@ class Progress:
     base_done: int = 0
     base_total: int = 0
     base_bytes: int = 0
+    # Why a copy stopped early: "signin" (Apple ended the sign-in) or "page" (the page
+    # sending Takeout files went quiet; it carries on by itself when that page is back).
+    pause_reason: str = ""
     current: str = ""
     message: str = ""
     started: float = 0.0
@@ -194,10 +197,12 @@ class Engine:
                             p.counts["already"] += 1
                         p.counts["verified"] += 1
                         in_a_row = 0
-                    except ICloudSessionExpired:
+                    except ICloudSessionExpired as e:
                         # Not this item's fault: stop cleanly so the user can sign in
-                        # again, instead of marking everything left as failed.
+                        # again (or the page can come back), instead of marking
+                        # everything left as failed.
                         self.session_expired = True
+                        p.pause_reason = getattr(e, "pause_reason", "signin")
                         raise
                     except Exception as e:  # one bad item must never stop the whole copy
                         msg = str(e) if isinstance(e, (ICloudError, ImmichError)) \

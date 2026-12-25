@@ -33,6 +33,7 @@ from .state import State, data_dir, past_runs
 from .takeout import BrowserTakeout, TakeoutSource, find_exports
 
 IDLE_EXIT_SECONDS = 20 * 60        # a session with nobody watching and nothing running is signed out
+PAGE_PAUSE_KEEP_SECONDS = 12 * 3600   # ...except a copy waiting for a sleeping computer to wake up
 MAX_SESSIONS = 25                  # plenty for a household; stops runaway session creation
 SID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
@@ -432,11 +433,22 @@ def end_session(sid: str) -> None:
         app.shutdown()
 
 
+def _idle_limit(a) -> float:
+    """How long a quiet session is kept. A copy from files on the person's computer that
+    paused because that computer went quiet (asleep, frozen tab) keeps its session much
+    longer, so it carries on by itself when the computer wakes up."""
+    eng = getattr(a, "engine", None)
+    if eng and isinstance(getattr(a, "google", None), BrowserTakeout) \
+            and eng.progress.job == "transferring" and eng.progress.pause_reason == "page":
+        return PAGE_PAUSE_KEEP_SECONDS
+    return IDLE_EXIT_SECONDS
+
+
 def _prune(force_oldest: bool = False) -> int:
     """Sign out sessions nobody has looked at for a while (never mid-copy)."""
     now = time.time()
     with SESSIONS_LOCK:
-        idle = [s for s, a in SESSIONS.items() if not a.busy and now - a.last_seen > IDLE_EXIT_SECONDS]
+        idle = [s for s, a in SESSIONS.items() if not a.busy and now - a.last_seen > _idle_limit(a)]
         if force_oldest and not idle:
             quiet = [(a.last_seen, s) for s, a in SESSIONS.items() if not a.busy]
             idle = [min(quiet)[1]] if quiet else []
@@ -592,7 +604,8 @@ class Handler(BaseHTTPRequestHandler):
                     if page != src.page:            # another page (or a reload) took over
                         return self._json(200, {"request": None, "replaced": True})
                     return self._json(200, {"request": src.next_request(page)})
-                src.finish(str(body.get("rid", "")), body.get("error") or None)
+                src.finish(str(body.get("rid", "")), body.get("error") or None,
+                           str(body.get("kind") or "") or None)
                 return self._json(200, {"ok": True})
             except ValueError as e:
                 return self._json(400, {"error": str(e)})

@@ -125,7 +125,7 @@ class BrowserTakeoutTest(unittest.TestCase):
         self.assertIn("choose the same takeout files again", eng.progress.message.lower())
         self.assertNotIn("failed", set(self.state.statuses().values()))   # still to copy, not failed
 
-    def test_a_file_the_page_cannot_read_fails_only_that_photo(self):
+    def test_a_damaged_file_in_a_zip_fails_only_that_photo(self):
         src = self.source()
         bad = {"n": 0}
 
@@ -137,7 +137,7 @@ class BrowserTakeoutTest(unittest.TestCase):
                         continue
                     if bad["n"] == 0:
                         bad["n"] += 1
-                        self.src.finish(req["rid"], "NotReadableError")
+                        self.src.finish(req["rid"], "Invalid signature", "zip")    # zip.js: a bad entry
                         continue
                     with zipfile.ZipFile(self.folder / req["zip"]) as zf:
                         data = zf.read(req["path"])
@@ -153,6 +153,73 @@ class BrowserTakeoutTest(unittest.TestCase):
         s = eng.summary(Scope())
         self.assertEqual((s["failed"], s["verified"]), (1, 8))
         self.assertIn("couldn't read", self.state.failures()[0]["error"])
+        self.assertIn("download it again", self.state.failures()[0]["error"])
+
+    class Sleepy(Page):
+        """Loses access to the first file it's asked for `times` times (the computer going
+        to sleep: Chrome says "network error"), then sends everything normally."""
+        times = 1
+
+        def run(self):
+            first, lost = None, 0
+            while self.running:
+                req = self.src.next_request(timeout=0.5)
+                if not req:
+                    continue
+                first = first or req["path"]
+                if req["path"] == first and lost < self.times:
+                    lost += 1
+                    self.src.finish(req["rid"], "network error", "access")
+                    continue
+                with zipfile.ZipFile(self.folder / req["zip"]) as zf:
+                    data = zf.read(req["path"])
+                self.src.receive(req["rid"], 0, data)
+                self.src.finish(req["rid"])
+
+    def test_losing_access_pauses_and_the_copy_then_carries_on(self):
+        # Ten photos once failed in a row with "zip may be damaged: download it again"
+        # when a computer went to sleep mid-copy. Now it pauses with nothing failed, and
+        # carries on when started again (the page does that by itself once it's back).
+        src = self.source()
+        page = self.Sleepy(src, self.dir)
+        page.start()
+        eng = Engine(src, FakeImmich(), self.state)
+        eng.start_scan(); wait(eng)
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual((eng.progress.phase, eng.progress.pause_reason), ("error", "page"))
+        self.assertIn("went to sleep", eng.progress.message)
+        self.assertNotIn("failed", set(self.state.statuses().values()))
+        eng.start_transfer(Scope()); wait(eng)
+        page.running = False
+        s = eng.summary(Scope())
+        self.assertEqual((eng.progress.phase, s["failed"], s["verified"]), ("done", 0, 9))
+
+    def test_the_same_file_lost_twice_in_a_row_fails_just_that_file(self):
+        src = self.source()
+        page = self.Sleepy(src, self.dir)
+        page.times = 2
+        page.start()
+        eng = Engine(src, FakeImmich(), self.state)
+        eng.start_scan(); wait(eng)
+        eng.start_transfer(Scope()); wait(eng)
+        self.assertEqual(eng.progress.pause_reason, "page")             # first time: pause
+        eng.start_transfer(Scope()); wait(eng)                         # second time: fail it
+        page.running = False
+        s = eng.summary(Scope())
+        self.assertEqual((eng.progress.phase, s["failed"], s["verified"]), ("done", 1, 8))
+        self.assertIn("twice in a row", self.state.failures()[0]["error"])
+
+    def test_a_copy_waiting_for_a_sleeping_computer_keeps_its_session(self):
+        import types
+        import app.server as server
+        from app.engine import Progress
+        src = self.source()
+        waiting = types.SimpleNamespace(engine=types.SimpleNamespace(
+            progress=Progress(job="transferring", pause_reason="page")), google=src)
+        self.assertEqual(server._idle_limit(waiting), server.PAGE_PAUSE_KEEP_SECONDS)
+        other = types.SimpleNamespace(engine=types.SimpleNamespace(
+            progress=Progress(job="transferring", pause_reason="signin")), google=None)
+        self.assertEqual(server._idle_limit(other), server.IDLE_EXIT_SECONDS)
 
     def test_pieces_out_of_order_are_refused(self):
         src = self.source()

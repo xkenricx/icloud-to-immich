@@ -488,12 +488,30 @@ def missing_parts(names: list[str]) -> list[str]:
 class TakeoutPageGone(ICloudSessionExpired):
     """The page that reads the Takeout on the person's computer went away (closed, reloaded,
     computer asleep). Stop cleanly, like an expired iCloud sign-in, instead of marking
-    every remaining photo as failed."""
+    every remaining photo as failed. If that same page comes back with its files, it
+    starts the copy again by itself (pause_reason "page")."""
+    pause_reason = "page"
 
     def __init__(self) -> None:
-        ICloudError.__init__(self, "Copying paused: the page sending your Takeout files from your computer "
-                             "was closed or stopped answering. Choose the same Takeout files again in "
-                             "step 2, then click Continue. Nothing that's already copied will be copied again.")
+        ICloudError.__init__(self, "Copying paused: the page sending your Takeout files stopped answering "
+                             "(it was closed, or the computer went to sleep). Nothing failed. If that page "
+                             "is still open, the copy carries on by itself once the computer is awake again. "
+                             "Otherwise choose the same Takeout files again in step 2, then click Continue. "
+                             "Nothing that's already copied will be copied again.")
+
+
+class TakeoutAccessLost(ICloudSessionExpired):
+    """The page is there but couldn't read a file or send it (the computer was going to
+    sleep, a frozen background tab, the network dropped). Not the zip's fault: pause like
+    TakeoutPageGone instead of failing photos with "download it again"."""
+    pause_reason = "page"
+
+    def __init__(self) -> None:
+        ICloudError.__init__(self, "Copying paused: your browser lost access to the Takeout files for a "
+                             "moment, usually because this computer went to sleep or the page was put to "
+                             "sleep in the background. Nothing failed, and the zips are fine. If this page "
+                             "is still open, the copy carries on by itself once the computer is awake again. "
+                             "Otherwise choose the same Takeout files in step 2 and click Continue.")
 
 
 class BrowserTakeout(TakeoutSource):
@@ -522,6 +540,9 @@ class BrowserTakeout(TakeoutSource):
         # The page currently serving files. A page from before a reload can still have a
         # request waiting on the server; it must never be handed a file it can't send.
         self.page = secrets.token_hex(8)
+        # Files the browser lost access to: the first time pauses the copy (the computer was
+        # probably going to sleep); the same file again right after fails just that file.
+        self._access_errors: dict[tuple[str, str], int] = {}
         self._index()
 
     # ---------- what the page sends up front ----------
@@ -604,9 +625,19 @@ class BrowserTakeout(TakeoutSource):
                     self._queue.remove(req["rid"])
             if req["fh"]:
                 req["fh"].close()
+        name = PurePosixPath(entry.member).name
         if req["error"]:
-            raise TakeoutError(f"Your browser couldn't read {PurePosixPath(entry.member).name} from "
-                               f"{entry.container} ({req['error']}). That zip may be damaged: download it again.")
+            if req.get("kind") == "access":         # the browser lost the file or the network
+                key = (item_id, role)
+                self._access_errors[key] = self._access_errors.get(key, 0) + 1
+                if self._access_errors[key] < 2:
+                    raise TakeoutAccessLost()
+                raise TakeoutError(f"Your browser couldn't read {name} from {entry.container} twice in a row "
+                                   f"({req['error']}). If this computer stayed awake, that zip may be damaged: "
+                                   "download that part again.")
+            raise TakeoutError(f"Your browser couldn't read {name} from {entry.container} ({req['error']}). "
+                               "That zip may be damaged: download it again.")
+        self._access_errors.pop((item_id, role), None)
         if entry.size and req["n"] != entry.size:
             raise TakeoutError(f"{PurePosixPath(entry.member).name} arrived incomplete "
                                f"({req['n']} of {entry.size} bytes). Try again.")
@@ -663,7 +694,8 @@ class BrowserTakeout(TakeoutSource):
         req["n"] += len(data)
         req["touched"] = self.last_seen = time.time()
 
-    def finish(self, rid: str, error: str | None = None) -> None:
+    def finish(self, rid: str, error: str | None = None, kind: str | None = None) -> None:
+        """kind "access": the browser lost the file or the network (not a bad zip)."""
         req = self._requests.get(rid)
         if not req:
             return
@@ -671,6 +703,7 @@ class BrowserTakeout(TakeoutSource):
             req["fh"].close()
             req["fh"] = None
         req["error"] = (error or "")[:200] or None
+        req["kind"] = kind if kind in ("access", "zip") else None
         req["done"].set()
 
     def page_back(self) -> str:

@@ -154,7 +154,9 @@ need it.
 
 When you're done, click **Sign out**. The app stays on your server for next time, and
 it also signs you out by itself after 20 minutes with the page closed. You can close the
-page while it's copying: the copy keeps going on the server.
+page while it's copying: the copy keeps going on the server. (The one exception is a
+Google export chosen from your computer, which needs the page open. See
+[Moving from Google Photos](#moving-from-google-photos).)
 
 ### Sharing it with your household
 
@@ -327,9 +329,15 @@ you the original files and their details. See [docs/google-photos.md](docs/googl
      <img src="docs/images/2-google-export-light.png" width="600" alt="Step 2 with Google Photos chosen: a Choose your Takeout files button, with a note that the files stay on this computer and the app reads each photo from them while it copies">
    </picture>
 
-   Keep the page open, and the computer awake, until the copy finishes. If the page
-   closes, open it again, choose the same files, and click **Continue**: it picks up where
-   it left off, and nothing is copied twice.
+   Keep the page open, and the computer awake, until the copy finishes. A big export
+   takes hours, so set the computer not to sleep while it's plugged in (on Windows:
+   Settings, System, Power, *Screen and sleep*). If your browser puts background tabs to
+   sleep (Edge's *sleeping tabs*, Chrome's *Memory Saver*), add the app's address to its
+   list of sites to keep active. If the computer does go to sleep, the copy pauses
+   without failing anything, and carries on by itself when the computer wakes up, as
+   long as the page is still open (for up to 12 hours). If the page was closed, open it
+   again, choose the same files, and click **Continue**: it picks up where it left off,
+   and nothing is copied twice.
 
    Albums are recreated, favorites and archived photos carry over, iPhone Live Photos
    keep their motion, and edited photos keep their original. Captions you wrote in

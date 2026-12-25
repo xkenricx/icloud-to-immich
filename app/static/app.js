@@ -217,6 +217,7 @@
   if (window.zip && zip.configure) zip.configure({ useWebWorkers: false });
   let pageFiles = null;                      // zip name -> {file, entries: Map(path -> zip.js entry)}
   let serving = false, gFolderSet = false;
+  let pausedSeenAt = 0, lastAutoResume = 0;  // a "page went quiet" pause, as this page saw it
   let pageToken = "";                        // the server only gives work to the page holding this
   const PIECE = 8 << 20;                     // bytes per upload request
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -334,15 +335,18 @@
       await api("/api/google/browser/done", { rid: req.rid, error: "it isn't in the files chosen in this page" }).catch(() => {});
       return;
     }
-    let offset = 0, parts = [], have = 0;
+    let offset = 0, parts = [], have = 0, sendFailed = false;
     const flush = async () => {
       if (!have) return;
       const blob = new Blob(parts), n = have;
       parts = []; have = 0;
-      const r = await fetch(`/api/google/browser/chunk?rid=${encodeURIComponent(req.rid)}&offset=${offset}`, {
-        method: "POST", body: blob,
-        headers: { "X-Token": TOKEN, "X-Session": SID, "Content-Type": "application/octet-stream" } });
-      if (!r.ok) throw new Error(`sending it failed (${r.status})`);
+      let r;
+      try {
+        r = await fetch(`/api/google/browser/chunk?rid=${encodeURIComponent(req.rid)}&offset=${offset}`, {
+          method: "POST", body: blob,
+          headers: { "X-Token": TOKEN, "X-Session": SID, "Content-Type": "application/octet-stream" } });
+      } catch (x) { sendFailed = true; throw x; }
+      if (!r.ok) { sendFailed = true; throw new Error(`sending it failed (${r.status})`); }
       offset += n;
     };
     try {
@@ -352,7 +356,13 @@
       }));
       await api("/api/google/browser/done", { rid: req.rid });
     } catch (x) {
-      await api("/api/google/browser/done", { rid: req.rid, error: String((x && x.message) || x) }).catch(() => {});
+      // "access": the browser lost the file or the network for a moment (the computer going
+      // to sleep, a frozen background tab, Wi-Fi). The server pauses the copy instead of
+      // failing the photo. Anything else is the zip itself.
+      const name = (x && x.name) || "", msg = String((x && x.message) || x);
+      const access = sendFailed || ["NotReadableError", "NotFoundError", "AbortError", "TypeError"].includes(name)
+        || /network|failed to fetch|load failed|could not be read/i.test(msg);
+      await api("/api/google/browser/done", { rid: req.rid, error: msg, kind: access ? "access" : "zip" }).catch(() => {});
     }
   }
 
@@ -807,6 +817,19 @@
     const pickFirst = "Choose your Takeout files again in step 2 first.";
     if (needFiles) $("copy-err").textContent = pickFirst;
     else if ($("copy-err").textContent === pickFirst) $("copy-err").textContent = "";
+    // The copy paused because this page went quiet (the computer slept, a frozen tab, the
+    // network dropped) and the page is back with its files: carry on by itself. Wait 20 s
+    // after seeing the pause, so it doesn't retry while the computer is still going to
+    // sleep, and at most once a minute after that.
+    const pausedForPage = fromThisComputer && !running && job === "transferring" && p.phase === "error"
+      && p.pause_reason === "page";
+    if (!pausedForPage) pausedSeenAt = 0;
+    else if (!pausedSeenAt) pausedSeenAt = Date.now();
+    if (pausedForPage && pageFiles && serving && remaining > 0 && !scopePending
+        && Date.now() - pausedSeenAt > 20000 && Date.now() - lastAutoResume > 60000) {
+      lastAutoResume = Date.now();
+      api("/api/transfer", {}).then(poll).catch(() => {});
+    }
     show($("copy-run"), copyRunning);
     if (copyRunning) {
       const albums = p.phase === "albums";
@@ -885,7 +908,7 @@
 
     // 6 Finish
     $("finish-text").textContent = server
-      ? `Signs you out of Immich${google ? "" : " and iCloud"} in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed (never in the middle of a copy).`
+      ? `Signs you out of Immich${google ? "" : " and iCloud"} in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed (never in the middle of a copy${google && S.google.browser ? ", and not for 12 hours while a copy waits for this computer to wake up" : ""}).`
       : google
         ? "Closes the app. Your progress is saved: open the app again any time and it carries on where it left off. Your Google export stays where it is."
         : "Signs you out of iCloud, deletes the temporary sign-in data and closes the app. Your progress is saved: open the app again any time and it carries on where it left off.";
