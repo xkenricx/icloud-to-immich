@@ -408,6 +408,9 @@ Good to know:
 | **Google Photos: "On a server, the export has to be in the folder mapped to /takeout"** | Click **Choose your Takeout files** instead: the zips can stay on your computer. Or map the folder that holds them to `/takeout` in the compose file, restart the app, then pick it under **Or use a folder on your server**. |
 | **Google Photos: "Choose the same Takeout files again" or "Copying paused: the page sending your Takeout files… was closed"** | The page reads the zips from your computer, so a closed (or reopened) page has to be given them again. Choose the same files in step 2 and click **Continue**. Nothing that's already copied is copied again. |
 | **Google Photos: "Some parts look missing"** | Choose every part of the export together. Download any missing part from Google's email (the links last about 7 days). |
+| **Google Photos: the page went white or stopped responding after you chose the files** | Quit the browser completely and open it again, then open the app in **one** tab and choose the files again. A browser that has been open for hours, or another tab of the app still holding a big export, can run out of memory while reading the zips' file lists. Nothing is lost: your progress is saved. |
+| **Google Photos: "Copying paused: your browser lost access to the Takeout files"** | The computer went to sleep, the browser put the tab to sleep, or the zips went offline (an external drive or a cloud folder). If the page is still open, it carries on by itself. If it keeps pausing, quit and reopen the browser, check the zips are where you chose them, choose them again in step 2, and click **Continue**. |
+| **Google Photos: "…couldn't read … twice in a row"** | Click **Try again** once the computer is awake and the zips are where you chose them. If the same file keeps failing, that part of the export may be damaged: download it again from Google's email. |
 | **Google Photos: no month is marked safe** | Some photos aren't in Immich yet. Copy them in step 4 first. Photos with no date in the export could belong to any month, so they hold back every month until they're copied. |
 
 Still stuck? [Open an issue](https://github.com/xkenricx/icloud-to-immich/issues) and
@@ -451,6 +454,12 @@ No. Choose the zip files in step 2 and they stay where they are: the page reads 
 photo from them while it copies, so keep it open until it's done. (You can still put
 them in the server's `/takeout` folder if you'd rather the copy keep going with the page
 closed.)
+
+**My Google copy stopped, paused, or the page went white. Did I lose anything?**
+No. Progress is saved after every photo, and nothing is copied twice. For a copy that
+takes hours, set the computer not to sleep while it's plugged in, keep the app in one
+tab, and if the browser starts acting up, quit it, open it again, choose the same files
+and click **Continue**. See [Common problems](#common-problems) for each message.
 
 **Why can't it delete from Google Photos for me?**
 Google doesn't offer apps any way to delete photos. Step 5 shows which months are safe
