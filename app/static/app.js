@@ -218,6 +218,7 @@
   let pageFiles = null;                      // zip name -> {file, entries: Map(path -> zip.js entry)}
   let serving = false, gFolderSet = false;
   let pausedSeenAt = 0, lastAutoResume = 0;  // a "page went quiet" pause, as this page saw it
+  let autoTries = 0, autoBase = -1;          // tries since the copy last moved on, and where it was
   let pageToken = "";                        // the server only gives work to the page holding this
   const PIECE = 8 << 20;                     // bytes per upload request
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -827,8 +828,14 @@
     else if (!pausedSeenAt) pausedSeenAt = Date.now();
     if (pausedForPage && pageFiles && serving && remaining > 0 && !scopePending
         && Date.now() - pausedSeenAt > 20000 && Date.now() - lastAutoResume > 60000) {
-      lastAutoResume = Date.now();
-      api("/api/transfer", {}).then(poll).catch(() => {});
+      // Only 3 tries in a row that copy nothing: if the zips stay unreadable (a drive that
+      // went away), it stops and waits for a person instead of failing a photo a minute.
+      const done = sum ? sum.verified : 0;
+      if (done > autoBase) autoTries = 0;
+      if (autoTries < 3) {
+        autoTries += 1; autoBase = done; lastAutoResume = Date.now();
+        api("/api/transfer", {}).then(poll).catch(() => {});
+      }
     }
     show($("copy-run"), copyRunning);
     if (copyRunning) {

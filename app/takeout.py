@@ -509,9 +509,10 @@ class TakeoutAccessLost(ICloudSessionExpired):
     def __init__(self) -> None:
         ICloudError.__init__(self, "Copying paused: your browser lost access to the Takeout files for a "
                              "moment, usually because this computer went to sleep or the page was put to "
-                             "sleep in the background. Nothing failed, and the zips are fine. If this page "
-                             "is still open, the copy carries on by itself once the computer is awake again. "
-                             "Otherwise choose the same Takeout files in step 2 and click Continue.")
+                             "sleep in the background. Nothing failed. If this page is still open, the copy "
+                             "carries on by itself once the computer is awake again. If it keeps pausing, "
+                             "check the zips are still where you chose them (an external drive or a cloud "
+                             "folder can go offline), choose them again in step 2, and click Continue.")
 
 
 class BrowserTakeout(TakeoutSource):
