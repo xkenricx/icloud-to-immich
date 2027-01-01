@@ -397,7 +397,8 @@ class App:
             p = eng.progress
             elapsed = max(time.time() - p.started, 0.001) if p.started else 0
             out["progress"] = {**{k: v for k, v in vars(p).items() if k != "samples"},
-                               "log": p.log[-60:], "elapsed": elapsed, "rate": p.recent_rate()}
+                               "log": p.log[-60:], "elapsed": elapsed, "rate": p.recent_rate(),
+                               "stage_eta": p.stage_eta()}
             if p.job == "scanning" and p.phase == "done" and not self.scanned and eng.items:
                 self.scanned = True
             out["scanned"] = self.scanned

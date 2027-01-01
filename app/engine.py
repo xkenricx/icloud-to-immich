@@ -62,6 +62,10 @@ class Progress:
     # Why a copy stopped early: "signin" (Apple ended the sign-in) or "page" (the page
     # sending Takeout files went quiet; it carries on by itself when that page is back).
     pause_reason: str = ""
+    # Reading the library goes in stages ("photos", then "albums" for iCloud, then
+    # "saving"), each with its own done/total, so the page shows a bar and time left.
+    stage: str = ""
+    stage_started: float = 0.0
     current: str = ""
     message: str = ""
     started: float = 0.0
@@ -86,6 +90,15 @@ class Progress:
     def note(self, text: str) -> None:
         self.log.append(f"{time.strftime('%H:%M:%S')}  {text}")
         del self.log[:-200]
+
+    def stage_eta(self) -> float | None:
+        """Seconds left in the current reading stage, once there's enough to judge by."""
+        if not self.stage_started or self.done <= 0 or self.done >= self.total:
+            return None
+        elapsed = time.time() - self.stage_started
+        if elapsed < 8 or self.done / self.total < 0.01:
+            return None
+        return elapsed / self.done * (self.total - self.done)
 
 
 class Engine:
@@ -133,12 +146,16 @@ class Engine:
     # ---------- scan ----------
     def start_scan(self) -> None:
         def job():
-            def cb(n, total):
-                self.progress.done, self.progress.total = n, total
+            p = self.progress
+
+            def cb(n, total, stage="photos"):
+                if stage != p.stage:
+                    p.stage, p.stage_started = stage, time.time()
+                p.done, p.total = n, total
             self.items = self.icloud.scan(cb)
-            for it in self.items:
-                self.state.upsert_item(it)
-            self.progress.note(f"Found {len(self.items)} items.")
+            cb(0, len(self.items), "saving")
+            self.state.upsert_items(self.items, progress=lambda n, t: cb(n, t, "saving"))
+            p.note(f"Found {len(self.items)} items.")
         self._run("scanning", job)
 
     def summary(self, scope: Scope) -> dict:

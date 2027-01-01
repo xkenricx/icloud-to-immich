@@ -140,27 +140,50 @@ class State:
 
     # items
     def upsert_item(self, item) -> None:
-        self._x("INSERT INTO items(id, filename, taken, kind, total_size) VALUES (?,?,?,?,?) "
-                "ON CONFLICT(id) DO UPDATE SET filename=excluded.filename, taken=excluded.taken, "
-                "total_size=excluded.total_size",
-                (item.id, item.filename, item.taken.isoformat(), item.kind, item.total_size))
+        self.upsert_items([item])
+
+    def upsert_items(self, items, progress=None, chunk: int = 2000) -> None:
+        """Save the library list: one transaction per `chunk` items. A commit per row took
+        about 45 minutes for 72,000 photos on a fast disk and hours on a NAS (issue #4).
+        progress(done, total) is called after each chunk."""
+        items = list(items)
+        with self._lock:
+            # sizes of the parts already saved, so each item needs no lookup of its own
+            sizes = {(r["item_id"], r["role"]): r["size"]
+                     for r in self.db.execute("SELECT item_id, role, size FROM parts")}
+            for start in range(0, len(items), chunk):
+                for item in items[start:start + chunk]:
+                    self._save_item(item, sizes)
+                self.db.commit()
+                if progress:
+                    progress(min(start + chunk, len(items)), len(items))
+
+    def _save_item(self, item, sizes: dict) -> None:
+        """Insert or update one item, without committing. Call with self._lock held."""
+        self.db.execute(
+            "INSERT INTO items(id, filename, taken, kind, total_size) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET filename=excluded.filename, taken=excluded.taken, "
+            "total_size=excluded.total_size",
+            (item.id, item.filename, item.taken.isoformat(), item.kind, item.total_size))
         # A photo can change after it was copied (edited in iCloud, a Live Photo's video
         # added). Any new or changed file sends the item back to "to copy", so Continue
         # copies just that file, and it can't be deleted until that file is in Immich too.
         changed = False
         for p in item.parts:
-            row = self._q("SELECT size FROM parts WHERE item_id=? AND role=?", (item.id, p.role))
-            if not row:
-                self._x("INSERT INTO parts(item_id, role, filename, size) VALUES (?,?,?,?)",
-                        (item.id, p.role, p.filename, p.size))
+            key = (item.id, p.role)
+            if key not in sizes:
+                self.db.execute("INSERT INTO parts(item_id, role, filename, size) VALUES (?,?,?,?)",
+                                (item.id, p.role, p.filename, p.size))
+                sizes[key] = p.size
                 changed = True
-            elif p.size is not None and row[0]["size"] != p.size:
-                self._x("UPDATE parts SET filename=?, size=?, sha1=NULL, verified=0 "
-                        "WHERE item_id=? AND role=?", (p.filename, p.size, item.id, p.role))
+            elif p.size is not None and sizes[key] != p.size:
+                self.db.execute("UPDATE parts SET filename=?, size=?, sha1=NULL, verified=0 "
+                                "WHERE item_id=? AND role=?", (p.filename, p.size, item.id, p.role))
+                sizes[key] = p.size
                 changed = True
         if changed:
-            self._x("UPDATE items SET status='pending', error=NULL "
-                    "WHERE id=? AND status IN ('verified', 'failed')", (item.id,))
+            self.db.execute("UPDATE items SET status='pending', error=NULL "
+                            "WHERE id=? AND status IN ('verified', 'failed')", (item.id,))
 
     def status(self, item_id: str) -> str:
         rows = self._q("SELECT status FROM items WHERE id=?", (item_id,))

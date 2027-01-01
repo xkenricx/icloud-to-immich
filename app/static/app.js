@@ -59,7 +59,7 @@
   const num = (n) => (n ?? 0).toLocaleString();
   const dur = (s) => {
     if (!isFinite(s) || s <= 0) return "";
-    if (s < 90) return `${Math.round(s)} seconds`;
+    if (s < 90) { const n = Math.max(1, Math.round(s)); return `${n} second${n === 1 ? "" : "s"}`; }
     if (s < 5400) return `${Math.round(s / 60)} minutes`;
     return `${(s / 3600).toFixed(1)} hours`;
   };
@@ -763,7 +763,17 @@
     $("scan-err").textContent = scanFailed ? `Reading your library stopped: ${p.message}`
       : scanErr ? `Couldn't start reading your library: ${scanErr}` : "";
     if (scanning) {
-      $("scan-count").textContent = p.total ? `${num(p.done)} of ${num(p.total)}` : "";
+      // After the photos come the albums (iCloud) and saving the list: each stage has its
+      // own bar and time left, so a big library never looks stuck at 100%.
+      if (p.stage === "albums") {
+        $("scan-what").textContent = "Reading your albums…";
+        $("scan-note").textContent = "Then the list is saved and your choices appear.";
+      } else if (p.stage === "saving") {
+        $("scan-what").textContent = "Saving the list…";
+        $("scan-note").textContent = "Your choices appear in a moment.";
+      }
+      const left = p.stage_eta ? ` · about ${dur(p.stage_eta)} left` : "";
+      $("scan-count").textContent = p.total ? `${num(p.done)} of ${num(p.total)}${left}` : "";
       $("scan-bar").style.width = `${pct(p.done, p.total)}%`;
     }
     show($("scope"), scanned && !!sum);

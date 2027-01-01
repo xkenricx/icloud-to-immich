@@ -234,13 +234,17 @@ class ICloud:
                 add(asset, hidden=True)
         progress(total, total)
 
-        for album in albums:
-            if album.name in SMART_ALBUMS:
-                continue
+        # Albums are read one by one after the photos; with a big library that takes
+        # minutes, so it gets its own stage on the page instead of sitting at 100%.
+        own = [a for a in albums if a.name not in SMART_ALBUMS]
+        for k, album in enumerate(own):
+            progress(k, len(own), "albums")
             name = album.name.strip() or "Untitled album"
             for asset in album:
                 if asset.id in items and name not in items[asset.id].albums:
                     items[asset.id].albums.append(name)
+        if own:
+            progress(len(own), len(own), "albums")
         self._links_at = time.time()
         return sorted(items.values(), key=lambda i: i.taken)
 
