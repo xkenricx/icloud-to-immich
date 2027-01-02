@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -108,6 +109,11 @@ DOWNLOAD_TRIES = 3
 # misses and falls back to paging through the entire library, a full pass *per item*.
 LINK_MAX_AGE = int(os.environ.get("ICLOUD2IMMICH_LINK_MAX_AGE", 40 * 60))   # seconds; env for testing
 LINK_BATCH = 50
+# Memory: pyicloud's full records take ~30-60 KB per photo, gigabytes for a big library
+# (issue #4: 72,000 photos brought a server down). After reading, each photo keeps only
+# its record names; whole records are fetched a batch at a time while copying, and at
+# most LINK_CACHE are kept.
+LINK_CACHE = 4 * LINK_BATCH
 
 
 @dataclass
@@ -162,7 +168,9 @@ class ICloud:
         self._dir = Path(tempfile.mkdtemp(prefix="icloud2immich-"))
         self.api: PyiCloudService | None = None
         self.apple_id: str | None = None
-        self._assets: dict[str, PhotoAsset] = {}
+        self._assets: dict[str, PhotoAsset] = {}    # photos kept whole (see LINK_CACHE)
+        self._refs: dict[str, tuple] = {}           # the rest: (master record name, library)
+        self._cached: OrderedDict = OrderedDict()   # referenced photos now kept whole, oldest first
         self._links_at = 0.0                     # when the whole library was last re-read
         self._fetched: dict[str, float] = {}     # when each photo's links were fetched
         self._order: list[str] = []              # photos in copying order (by date taken)
@@ -274,10 +282,14 @@ class ICloud:
                 taken=asset.asset_date, parts=parts,
                 favorite=_flag(asset, "isFavorite"), hidden=hidden or _flag(asset, "isHidden"),
                 shared_library=in_shared)
-            self._assets[asset.id] = asset
-            self._fetched[asset.id] = time.time()   # its links are good for about an hour from now
+            lib = getattr(asset, "_library", None)
+            if self._can_look_up(lib):
+                self._refs[asset.id] = (asset.master_id, lib)   # a few hundred bytes, not ~50 KB
+            else:                                   # no lookups: kept whole, renewed by re-reading
+                self._assets[asset.id] = asset
+                self._fetched[asset.id] = time.time()   # its links are good for about an hour
 
-        self._fetched = {}
+        self._fetched, self._refs, self._cached = {}, {}, OrderedDict()
         n = 0
         for album, in_shared in sources:
             for asset in album:
@@ -348,14 +360,25 @@ class ICloud:
         res = _edited_resource(asset)
         return res.url if res else None
 
-    def _lookup_library(self, item_id: str):
-        """The pyicloud library where this photo's records can be looked up by name, or None
-        (then links are renewed by re-reading the whole library)."""
-        if not _CAN_LOOKUP:
-            return None
-        lib = getattr(self._assets.get(item_id), "_library", None)
+    @staticmethod
+    def _can_look_up(lib) -> bool:
+        """Whether this pyicloud library can look records up by name (the typed CloudKit
+        client real sign-ins use). Otherwise its photos are kept whole and renewed by
+        re-reading the whole library."""
         client = getattr(lib, "_client", None)
-        return lib if client is not None and callable(getattr(client, "lookup", None)) else None
+        return _CAN_LOOKUP and client is not None and callable(getattr(client, "lookup", None))
+
+    def _lookup_library(self, item_id: str):
+        """The pyicloud library where this photo's records can be looked up by name, or None."""
+        ref = self._refs.get(item_id)
+        if ref is not None:
+            return ref[1]
+        lib = getattr(self._assets.get(item_id), "_library", None)
+        return lib if self._can_look_up(lib) else None
+
+    def _master_id(self, item_id: str) -> str:
+        ref = self._refs.get(item_id)
+        return ref[0] if ref is not None else self._assets[item_id].master_id
 
     def _link_time(self, item_id: str) -> float:
         """When this photo's download links were fetched."""
@@ -365,9 +388,14 @@ class ICloud:
 
     def _refresh(self, item_id: str) -> None:
         """Fresh links for this photo: one quick lookup for it and the next ones to copy, or,
-        where that isn't possible, one pass over the whole library."""
-        if self._lookup_library(item_id) is None or not self._refresh_some(self._upcoming(item_id)):
-            self._refresh_all()
+        where lookups aren't possible, one pass over the whole library. A referenced photo
+        is never renewed by re-reading: that brings back the gigabytes the references avoid."""
+        if self._lookup_library(item_id) is not None and self._refresh_some(self._upcoming(item_id)):
+            return
+        if item_id in self._refs:
+            raise ICloudError("iCloud didn't answer when asked for download links. Nothing was "
+                              "lost: click Continue to try again.")
+        self._refresh_all()
 
     def _upcoming(self, item_id: str) -> list[str]:
         """This photo and the ones right after it in copying order: one lookup's worth."""
@@ -389,30 +417,50 @@ class ICloud:
         for lib, lib_ids in groups.values():
             for start in range(0, len(lib_ids), LINK_BATCH):
                 chunk = lib_ids[start:start + LINK_BATCH]
-                names = [name for i in chunk for name in (self._assets[i].master_id, i)]
+                names = [name for i in chunk for name in (self._master_id(i), i)]
+                found = self._look_up(lib, names)
+                if found is None:
+                    return False
                 asked = time.time()
-                try:
-                    found = lib._client.lookup(record_names=names, zone_id=CKZoneIDReq(**lib.zone_id),
-                                               desired_keys=PHOTO_DESIRED_KEYS).records
-                except (CloudKitAuthError, *_AUTH_ERRORS) as e:
-                    raise ICloudSessionExpired() from e
-                except PyiCloudAPIResponseException as e:
-                    if getattr(e, "code", None) in (401, 421):
-                        raise ICloudSessionExpired() from e
-                    return False
-                except (CloudKitApiError, CloudKitRateLimited, requests.RequestException):
-                    return False
                 records = {_record_name(r): r for r in found if isinstance(r, CKRecord)}
                 for i in chunk:
-                    old = self._assets[i]
-                    master, asset = records.get(old.master_id), records.get(i)
+                    master, asset = records.get(self._master_id(i)), records.get(i)
                     if master is not None and asset is not None:
                         self._assets[i] = lib.asset_type(lib.service, master, asset, library=lib)
                         self._fetched[i] = asked
+                        if i in self._refs:                 # kept whole for now; oldest go first
+                            self._cached[i] = None
+                            self._cached.move_to_end(i)
+                while len(self._cached) > LINK_CACHE:
+                    gone, _ = self._cached.popitem(last=False)
+                    self._assets.pop(gone, None)
+                    self._fetched.pop(gone, None)
                 if os.environ.get("ICLOUD2IMMICH_DEBUG"):
-                    print(f"[links] fresh links for {len(chunk)} photos in {time.time() - asked:.1f}s",
-                          flush=True)
+                    print(f"[links] fresh links for {len(chunk)} photos in {time.time() - asked:.1f}s; "
+                          f"{len(self._assets)} kept whole", flush=True)
         return True
+
+    @staticmethod
+    def _look_up(lib, names: list[str]):
+        """One CloudKit lookup; the records, or None if iCloud wouldn't answer. Asked to slow
+        down, it waits (up to 30 seconds) and tries once more."""
+        for attempt in (1, 2):
+            try:
+                return lib._client.lookup(record_names=names, zone_id=CKZoneIDReq(**lib.zone_id),
+                                          desired_keys=PHOTO_DESIRED_KEYS).records
+            except CloudKitRateLimited as e:
+                if attempt == 2:
+                    return None
+                time.sleep(min(getattr(e, "retry_after", None) or 5, 30))
+            except (CloudKitAuthError, *_AUTH_ERRORS) as e:
+                raise ICloudSessionExpired() from e
+            except PyiCloudAPIResponseException as e:
+                if getattr(e, "code", None) in (401, 421):
+                    raise ICloudSessionExpired() from e
+                return None
+            except (CloudKitApiError, requests.RequestException):
+                return None
+        return None
 
     def _refresh_all(self) -> None:
         """Fresh download links (and change tags) for every item, in one library pass."""
@@ -448,7 +496,11 @@ class ICloud:
         self._links_at = now
 
     def _ensure_fresh(self, item_id: str) -> None:
-        if item_id in self._assets and time.time() - self._link_time(item_id) > LINK_MAX_AGE:
+        if item_id in self._refs:
+            # referenced only: fetch its batch when first needed, and again before links expire
+            if item_id not in self._assets or time.time() - self._fetched.get(item_id, 0.0) > LINK_MAX_AGE:
+                self._refresh(item_id)
+        elif item_id in self._assets and time.time() - self._link_time(item_id) > LINK_MAX_AGE:
             self._refresh(item_id)
         if item_id not in self._assets:
             raise ICloudError("This item is no longer in iCloud (it may have been deleted).")
@@ -511,5 +563,5 @@ class ICloud:
     def close(self) -> None:
         """Forget the session: delete cookies and drop references."""
         self.api = None
-        self._assets = {}
+        self._assets, self._refs, self._cached = {}, {}, OrderedDict()
         shutil.rmtree(self._dir, ignore_errors=True)
