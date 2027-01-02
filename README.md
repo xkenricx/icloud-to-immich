@@ -326,8 +326,8 @@ that's already copied is copied twice.
 
 ### Not supported yet
 
-Apple ID hardware security keys, iCloud Shared Library and shared albums, and Apple's
-old "two-step verification".
+Apple ID hardware security keys, shared albums (planned), and Apple's old "two-step
+verification". The iCloud Shared Library *is* copied: see the FAQ.
 
 ---
 
@@ -460,6 +460,13 @@ it, so it takes about as long as a normal copy.
 **Why does it download photos that are already in Immich?**
 Apple doesn't give out a checksum Immich can compare with. Downloading each file is the
 only way to prove the copy in Immich is exact before anything is deleted from iCloud.
+
+**I share an iCloud Shared Library with my family. Is it copied?**
+Yes. Apple keeps it apart from your own library, so the app reads it after yours, and
+step 3 shows how many photos are in it, with an option to leave them out. It's never
+deleted from iCloud in step 5: deleting a Shared Library photo removes it for everyone
+who shares it. (Shared *albums* are different: Apple keeps only reduced-size copies
+there. They aren't copied yet.)
 
 **Does it ever delete anything from Immich?**
 No. It only adds to Immich. The only thing it can delete is the iCloud copy of photos
