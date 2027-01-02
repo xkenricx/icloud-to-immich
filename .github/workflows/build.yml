@@ -3,6 +3,9 @@ name: build
 # Every push: run the tests and build the Docker image and Windows .exe (smoke-tested).
 # A tag like v0.1.0: also build the Mac app, publish the Docker image to GHCR and
 # attach the Windows .exe and Mac .zip to a GitHub release.
+# A test version (a tag with a dash, like v0.4.0-beta.1) is published the same way but
+# as a pre-release: the image is tagged "beta", never "latest", so nobody's automatic
+# updates pick it up, and GitHub keeps showing the last real release as the current one.
 #
 # The Mac app is built only for tags and manual runs: GitHub's Mac machines are
 # scarce, and on ordinary pushes the job sometimes waited in vain and was cancelled,
@@ -120,9 +123,9 @@ jobs:
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/icloud-to-immich:${{ github.ref_name }}
-            ghcr.io/${{ github.repository_owner }}/icloud-to-immich:latest
+            ghcr.io/${{ github.repository_owner }}/icloud-to-immich:${{ contains(github.ref_name, '-') && 'beta' || 'latest' }}
             ${{ vars.DOCKERHUB_USERNAME != '' && format('docker.io/{0}/icloud-to-immich:{1}', vars.DOCKERHUB_USERNAME, github.ref_name) || '' }}
-            ${{ vars.DOCKERHUB_USERNAME != '' && format('docker.io/{0}/icloud-to-immich:latest', vars.DOCKERHUB_USERNAME) || '' }}
+            ${{ vars.DOCKERHUB_USERNAME != '' && format('docker.io/{0}/icloud-to-immich:{1}', vars.DOCKERHUB_USERNAME, contains(github.ref_name, '-') && 'beta' || 'latest') || '' }}
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -143,4 +146,5 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" \
             --title "iCloud to Immich ${{ github.ref_name }}" --generate-notes \
+            ${{ contains(github.ref_name, '-') && '--prerelease --latest=false' || '' }} \
             out/windows/iCloudToImmich.exe out/mac/iCloudToImmich-mac.zip
