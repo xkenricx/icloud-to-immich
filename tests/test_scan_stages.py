@@ -141,6 +141,7 @@ class EngineStagesTest(unittest.TestCase):
         self.assertEqual(p.phase, "done", p.log)
         self.assertEqual(stages, ["saving"])
         self.assertEqual((p.stage, p.done, p.total), ("saving", 2500, 2500))
+        self.assertGreater(p.ended, p.started)      # when it finished, for the sign-out rule
         self.assertEqual(self.state._q("SELECT COUNT(*) AS n FROM items")[0]["n"], 2500)
 
     def test_a_two_argument_scan_still_works(self):

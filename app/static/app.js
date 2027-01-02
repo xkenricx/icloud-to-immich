@@ -946,7 +946,7 @@
 
     // 6 Finish
     $("finish-text").textContent = server
-      ? `Signs you out of Immich${google ? "" : " and iCloud"} in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed (never in the middle of a copy${google && S.google.browser ? ", and not for 12 hours while a copy waits for this computer to wake up" : ""}).`
+      ? `Signs you out of Immich${google ? "" : " and iCloud"} in this browser. Anyone else using the app isn't affected. It also signs you out by itself after 20 minutes with the page closed, but never while it's reading your library or copying, and not until 2 hours after a read finishes${google && S.google.browser ? ", or 12 hours while a copy waits for this computer to wake up" : ""}.`
       : google
         ? "Closes the app. Your progress is saved: open the app again any time and it carries on where it left off. Your Google export stays where it is."
         : "Signs you out of iCloud, deletes the temporary sign-in data and closes the app. Your progress is saved: open the app again any time and it carries on where it left off.";

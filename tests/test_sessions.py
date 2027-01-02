@@ -186,6 +186,25 @@ class SharedServerTest(unittest.TestCase):
         code, _ = self.call("", "/api/state")
         self.assertEqual(code, 400)
 
+    def test_a_read_that_finished_with_the_page_closed_keeps_its_session_for_a_while(self):
+        from app.engine import Progress
+        now = time.time()
+
+        def session(left_ago, ended_ago, phase="done"):
+            eng = types.SimpleNamespace(progress=Progress(job="scanning", phase=phase, ended=now - ended_ago))
+            return types.SimpleNamespace(busy=False, last_seen=now - left_ago, engine=eng, google=None)
+
+        # walked away an hour ago, mid-read; the read finished 30 minutes ago: kept
+        self.assertFalse(server._expired(session(3600, 1800), now))
+        # the read finished over 2 hours ago: signed out
+        self.assertTrue(server._expired(session(4 * 3600, server.SCAN_DONE_KEEP_SECONDS + 60), now))
+        # saw the finished read, then left 30 minutes ago: the usual 20 minutes apply
+        self.assertTrue(server._expired(session(1800, 2400), now))
+        # a read that failed gets no extra time
+        self.assertTrue(server._expired(session(3600, 1800, phase="error"), now))
+        # looked in 5 minutes ago: kept, as always
+        self.assertFalse(server._expired(session(300, 1800), now))
+
     def test_idle_sessions_are_signed_out_but_never_mid_copy(self):
         idle, copying = "h" * 32, "i" * 32
         self.sign_in(idle, "idle")

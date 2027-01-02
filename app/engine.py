@@ -69,6 +69,7 @@ class Progress:
     current: str = ""
     message: str = ""
     started: float = 0.0
+    ended: float = 0.0           # when the job finished (done, stopped or failed)
     counts: dict = field(default_factory=dict)
     log: list = field(default_factory=list)
     samples: list = field(default_factory=list)   # (time, bytes_done), for the recent speed
@@ -136,6 +137,7 @@ class Engine:
                 self.progress.phase, self.progress.message = "error", f"Unexpected error: {e}"
                 self.progress.note(traceback.format_exc(limit=3))
             self.progress.current = ""
+            self.progress.ended = time.time()
 
         self._thread = threading.Thread(target=wrapper, daemon=True)
         self._thread.start()

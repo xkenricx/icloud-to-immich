@@ -34,6 +34,7 @@ from .takeout import BrowserTakeout, TakeoutSource, find_exports
 
 IDLE_EXIT_SECONDS = 20 * 60        # a session with nobody watching and nothing running is signed out
 PAGE_PAUSE_KEEP_SECONDS = 12 * 3600   # ...except a copy waiting for a sleeping computer to wake up
+SCAN_DONE_KEEP_SECONDS = 2 * 3600     # ...or a library read that finished while nobody was watching
 MAX_SESSIONS = 25                  # plenty for a household; stops runaway session creation
 SID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
@@ -445,11 +446,25 @@ def _idle_limit(a) -> float:
     return IDLE_EXIT_SECONDS
 
 
+def _expired(a, now: float) -> bool:
+    """Whether to sign a session out: nobody has looked for a while and nothing is running.
+    A big library takes most of an hour to read, and people walk away. If the read finished
+    after the page was last seen, keep the session SCAN_DONE_KEEP_SECONDS from the end of
+    the read, so coming back doesn't mean signing in and reading it all again."""
+    if a.busy or now - a.last_seen <= _idle_limit(a):
+        return False
+    p = getattr(getattr(a, "engine", None), "progress", None)
+    if p is not None and p.job == "scanning" and p.phase == "done" \
+            and p.ended > a.last_seen and now - p.ended <= SCAN_DONE_KEEP_SECONDS:
+        return False
+    return True
+
+
 def _prune(force_oldest: bool = False) -> int:
     """Sign out sessions nobody has looked at for a while (never mid-copy)."""
     now = time.time()
     with SESSIONS_LOCK:
-        idle = [s for s, a in SESSIONS.items() if not a.busy and now - a.last_seen > _idle_limit(a)]
+        idle = [s for s, a in SESSIONS.items() if _expired(a, now)]
         if force_oldest and not idle:
             quiet = [(a.last_seen, s) for s, a in SESSIONS.items() if not a.busy]
             idle = [min(quiet)[1]] if quiet else []

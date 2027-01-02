@@ -179,8 +179,10 @@ need it. (On TrueNAS, use the [Apps catalog](#on-truenas) instead.)
    as it is. **Bookmark it.** The link stays the same, even after restarts.
 
 When you're done, click **Sign out**. The app stays on your server for next time, and
-it also signs you out by itself after 20 minutes with the page closed. You can close the
-page while it's copying: the copy keeps going on the server. (The one exception is a
+it also signs you out by itself after 20 minutes with the page closed (never while it's
+reading your library or copying, and not until 2 hours after a read finishes, so you can
+walk away from a big library). You can close the page while it's copying: the copy keeps
+going on the server. (The one exception is a
 Google export chosen from your computer, which needs the page open. See
 [Moving from Google Photos](#moving-from-google-photos).)
 
