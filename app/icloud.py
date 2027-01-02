@@ -130,6 +130,9 @@ class Item:
     albums: list[str] = field(default_factory=list)
     # Source-specific extras (Google Takeout: description, GPS, "no info file").
     info: dict = field(default_factory=dict)
+    # In an iCloud Shared Library (shared with family): copied, but never deleted here,
+    # since deleting it removes it for everyone in that library.
+    shared_library: bool = False
 
     @property
     def total_size(self) -> int:
@@ -165,6 +168,7 @@ class ICloud:
         self._order: list[str] = []              # photos in copying order (by date taken)
         self._pos: dict[str, int] = {}
         self.on_status: Callable[[str], None] | None = None   # engine shows this as "current"
+        self.shared_count = 0                    # photos in the iCloud Shared Library, if any
 
     # ---------- sign-in ----------
     def sign_in(self, apple_id: str, password: str) -> str:
@@ -199,24 +203,55 @@ class ICloud:
         return True
 
     def check_photos_access(self) -> int:
-        """Touch the Photos service; returns the library size."""
+        """Touch the Photos service; returns the number of photos and videos, the
+        iCloud Shared Library included (self.shared_count says how many are in it)."""
         assert self.api is not None
         try:
-            return len(self.api.photos.all)
+            mine = len(self.api.photos.all)
         except (PyiCloudServiceUnavailable, PyiCloudAPIResponseException) as e:
             # pyicloud wraps the real reason (PyiCloudServiceUnavailable "Photos service not
             # available" around e.g. "not finished indexing"), so look down the chain.
             raise ICloudError(photos_refused_message(e)) from e
+        self.shared_count = sum(n for _, n in self._shared_libraries())
+        return mine + self.shared_count
+
+    def _shared_libraries(self) -> list[tuple]:
+        """The iCloud Shared Libraries this account is in (usually none, at most one), with
+        how many photos and videos each has. Apple keeps them apart from your own library,
+        so they're read on their own. Shared *albums* are something else (reduced-size
+        copies in Apple's shared-albums service) and aren't read here."""
+        assert self.api is not None
+        try:
+            libraries = list(self.api.photos.libraries.values())
+        except _AUTH_ERRORS:
+            raise
+        except Exception:  # noqa: BLE001 - without it, the account's own library still copies
+            return []
+        found = []
+        for lib in libraries:
+            if getattr(lib, "scope", None) != "shared-library":
+                continue            # your own library, or the shared *albums* service
+            try:
+                found.append((lib, len(lib.all)))
+            except _AUTH_ERRORS:
+                raise
+            except Exception:  # noqa: BLE001 - one that can't be counted is left out
+                continue
+        return found
 
     # ---------- listing ----------
     def scan(self, progress: Callable[[int, int], None]) -> list[Item]:
         assert self.api is not None
         photos = self.api.photos
-        total = len(photos.all)
+        shared = self._shared_libraries()
+        self.shared_count = sum(n for _, n in shared)
+        # your own library first, then any Shared Library (it has no albums or Hidden)
+        sources = [(photos.all, False)] + [(lib.all, True) for lib, _ in shared]
+        total = len(photos.all) + self.shared_count
         items: dict[str, Item] = {}
         self._assets = {}
 
-        def add(asset: PhotoAsset, hidden: bool) -> None:
+        def add(asset: PhotoAsset, hidden: bool, in_shared: bool = False) -> None:
             if asset.id in items:
                 items[asset.id].hidden = items[asset.id].hidden or hidden
                 return
@@ -237,15 +272,19 @@ class ICloud:
                 id=asset.id, filename=asset.filename,
                 kind="video" if asset.item_type == "movie" else "image",
                 taken=asset.asset_date, parts=parts,
-                favorite=_flag(asset, "isFavorite"), hidden=hidden or _flag(asset, "isHidden"))
+                favorite=_flag(asset, "isFavorite"), hidden=hidden or _flag(asset, "isHidden"),
+                shared_library=in_shared)
             self._assets[asset.id] = asset
             self._fetched[asset.id] = time.time()   # its links are good for about an hour from now
 
         self._fetched = {}
-        for n, asset in enumerate(photos.all, 1):
-            add(asset, hidden=False)
-            if n % 25 == 0:
-                progress(n, total)
+        n = 0
+        for album, in_shared in sources:
+            for asset in album:
+                n += 1
+                add(asset, hidden=False, in_shared=in_shared)
+                if n % 25 == 0:
+                    progress(min(n, total), total)
         albums = photos.albums
         if "Hidden" in albums:
             for asset in albums["Hidden"]:
@@ -390,6 +429,10 @@ class ICloud:
             if "Hidden" in albums:
                 for asset in albums["Hidden"]:
                     fresh.setdefault(asset.id, asset)
+            if self.shared_count:
+                for lib, _ in self._shared_libraries():
+                    for asset in lib.all:
+                        fresh.setdefault(asset.id, asset)
         except _AUTH_ERRORS as e:
             raise ICloudSessionExpired() from e
         except PyiCloudAPIResponseException as e:

@@ -116,8 +116,9 @@ code { font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; backgro
 .choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; cursor: pointer;
   border: 1px solid var(--line); border-radius: 10px; font-weight: 400; }
 .choice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.choice input[type=radio] { margin-top: 4px; flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
-.choice span { display: grid; gap: 2px; }
+.choice input[type=radio], .choice input[type=checkbox] { margin-top: 4px; flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+#shared-row { margin-top: 10px; }
+.choice > span { display: grid; gap: 2px; }
 .choice b { font-size: 15px; }
 .choice small { color: var(--muted); font-size: 13px; line-height: 1.7; }
 select {

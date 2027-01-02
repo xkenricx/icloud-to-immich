@@ -385,6 +385,7 @@ class App:
             "icloud": {"status": self.icloud_status,
                        "apple_id": self.icloud.apple_id if self.icloud else None,
                        "library": self.library_count,
+                       "shared": getattr(self.icloud, "shared_count", 0) if self.icloud else 0,
                        "delivery": self.icloud.delivery_method() if self.icloud else None,
                        "error": self.icloud_error,
                        "checks": self.photos_checks,
@@ -684,7 +685,8 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if route == "/api/scope":
             s = Scope(mode=b.get("mode", "all"), days=int(b.get("days") or 90),
-                      start=b.get("start") or None, end=b.get("end") or None)
+                      start=b.get("start") or None, end=b.get("end") or None,
+                      shared_library=b.get("shared_library", True) is not False)
             if s.mode not in ("all", "older_than", "range"):
                 raise ValueError("Unknown scope.")
             app.scope = s

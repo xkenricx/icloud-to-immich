@@ -478,7 +478,7 @@
 
   function remember() {
     store.set("i2i-choice", JSON.stringify({
-      mode: chosen(), age: $("age").value,
+      mode: chosen(), age: $("age").value, shared: $("f-shared").checked,
       fy: $("from-y").value, fm: $("from-m").value, ty: $("to-y").value, tm: $("to-m").value,
     }));
   }
@@ -491,6 +491,7 @@
     let mode = c?.mode || (sum.verified || sum.deleted ? "all" : "recent");
     if (c) {
       if (c.age) $("age").value = c.age;
+      if (typeof c.shared === "boolean") $("f-shared").checked = c.shared;
       for (const [k, id] of [["fy", "from-y"], ["fm", "from-m"], ["ty", "to-y"], ["tm", "to-m"]]) {
         if (c[k] && [...$(id).options].some((o) => o.value === c[k])) $(id).value = c[k];
       }
@@ -508,12 +509,14 @@
       const sc = readScope();
       $("scope-err").textContent = sc.error || "";
       if (sc.error) return;                 // stays pending: copying stays blocked
+      sc.shared_library = $("f-shared").checked;
       remember();
       try { await api("/api/scope", sc); scopePending = false; await poll(); }
       catch (x) { $("scope-err").textContent = x.message; }
     }, 250);
   }
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", scopeChanged));
+  $("f-shared").addEventListener("change", scopeChanged);
   // Touching a menu also selects the option it belongs to.
   const owner = { age: "older_than", "from-m": "period", "from-y": "period", "to-m": "period", "to-y": "period" };
   Object.keys(owner).forEach((id) => $(id).addEventListener("change", () => {
@@ -739,7 +742,8 @@
       ? "Apple sent a 6-digit code to your phone by text message. Type it below."
       : "Apple is asking you to confirm it's you. On your iPhone, iPad or Mac, tap <b>Allow</b>, then type the 6-digit code it shows.";
     if (icloudDone) {
-      $("icloud-desc").textContent = `Signed in as ${S.icloud.apple_id}. ${num(S.icloud.library)} photos and videos in iCloud.`;
+      $("icloud-desc").textContent = `Signed in as ${S.icloud.apple_id}. ${num(S.icloud.library)} photos and videos in iCloud` +
+        (S.icloud.shared ? `, ${num(S.icloud.shared)} of them in the Shared Library.` : ".");
     }
 
     // 3 Library: read it automatically after every new sign-in or newly opened export.
@@ -781,6 +785,11 @@
       $("scan-bar").style.width = `${pct(p.done, p.total)}%`;
     }
     show($("scope"), scanned && !!sum);
+    // iCloud Shared Library: offered only when there is one; never deleted in step 5
+    const sharedLib = !!sum && !google && sum.library_shared > 0;
+    show($("shared-row"), sharedLib);
+    show($("del-shared"), sharedLib);
+    if (sharedLib) $("shared-count").textContent = num(sum.library_shared);
     if (sum && !scopeReady) {        // first summary: set up the menus, then send the choice
       scopeReady = true;
       restoreChoice(sum);

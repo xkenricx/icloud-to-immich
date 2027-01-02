@@ -35,8 +35,11 @@ class Scope:
     days: int = 90
     start: str | None = None     # YYYY-MM-DD
     end: str | None = None
+    shared_library: bool = True  # include photos from an iCloud Shared Library
 
     def matches(self, item: Item) -> bool:
+        if not self.shared_library and getattr(item, "shared_library", False):
+            return False
         taken = item.taken if item.taken.tzinfo else item.taken.replace(tzinfo=timezone.utc)
         if self.mode == "older_than":
             return taken < datetime.now(timezone.utc) - timedelta(days=int(self.days))
@@ -184,6 +187,9 @@ class Engine:
             "failed": len(by("failed")),
             "deleted": len(by("deleted")),
             "pending": len(by("pending")),
+            # iCloud Shared Library: how many are in the choice, and in the whole library
+            "shared": sum(1 for i in chosen if getattr(i, "shared_library", False)),
+            "library_shared": sum(1 for i in self.items if getattr(i, "shared_library", False)),
             "first": chosen[0].taken.date().isoformat() if chosen else None,
             "last": chosen[-1].taken.date().isoformat() if chosen else None,
             # whole-library span, so the page can offer only years that have photos
@@ -435,6 +441,8 @@ class Engine:
         for item in self.items:
             if not scope.matches(item) or self.state.status(item.id) != "verified":
                 continue
+            if getattr(item, "shared_library", False):
+                continue   # deleting it would remove it for everyone in the Shared Library
             rows = {r["role"]: r for r in self.state.parts(item.id)}
             if all(p.role in rows and rows[p.role]["verified"] and rows[p.role]["sha1"]
                    and rows[p.role]["immich_id"] for p in item.parts):

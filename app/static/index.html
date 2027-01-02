@@ -214,6 +214,8 @@
               <select id="from-m" aria-label="From month"></select> <select id="from-y" aria-label="From year"></select>
               to <select id="to-m" aria-label="To month"></select> <select id="to-y" aria-label="To year"></select></small></span></label>
         </fieldset>
+        <label class="choice" id="shared-row" hidden><input type="checkbox" id="f-shared" checked>
+          <span><b>Include the iCloud Shared Library (<span id="shared-count"></span>)</b><small>The photos and videos you share with family. They're copied like the rest, but never deleted from iCloud in step 5.</small></span></label>
         <div class="stats" id="stats"></div>
         <p class="fine" id="files-line" hidden></p>
         <p class="fine" id="albums-line"></p>
@@ -268,6 +270,7 @@
       <div id="del-icloud">
       <p>This <b>deletes</b> the copied photos and videos from iCloud, which also removes them from your iPhone, iPad and Mac. Only items confirmed as exact copies in Immich can be deleted, and each one is checked again right before it goes.</p>
       <p class="fine">Not sure yet? Skip this step. Your photos stay in iCloud and in Immich, and you can come back to it any time.</p>
+      <p class="fine" id="del-shared" hidden>Photos in the iCloud Shared Library are never deleted here: deleting them would remove them for everyone who shares it.</p>
       <div class="row"><button id="del-preview" type="button">Show me what would be deleted</button><span class="err" id="del-err"></span></div>
       <div id="del-confirm" hidden>
         <p class="warn" id="del-summary"></p>

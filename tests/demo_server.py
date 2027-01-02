@@ -42,7 +42,8 @@ def make_library() -> list[Item]:
             parts.append(Part("edited", f"IMG_{1000 + i}_edited.HEIC", 900_000))
         albums = ["Holiday"] if 10 <= i < 16 else (["Family"] if i % 25 == 0 else [])
         items.append(Item(id=f"demo{i}", filename=f"IMG_{1000 + i}.HEIC", kind="image",
-                          taken=taken, parts=parts, albums=albums))
+                          taken=taken, parts=parts, albums=albums,
+                          shared_library=i % 10 == 5))     # a few in an iCloud Shared Library
     return sorted(items, key=lambda x: x.taken)
 
 
@@ -65,6 +66,7 @@ class DemoICloud:
         return code.strip() == "123456"
 
     def check_photos_access(self):
+        self.shared_count = sum(i.shared_library for i in self.items)
         return len(self.items)
 
     def scan(self, progress):
