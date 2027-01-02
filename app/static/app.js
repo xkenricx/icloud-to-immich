@@ -765,15 +765,19 @@
     if (scanning) {
       // After the photos come the albums (iCloud) and saving the list: each stage has its
       // own bar and time left, so a big library never looks stuck at 100%.
+      const d = p.detail || {};
       if (p.stage === "albums") {
         $("scan-what").textContent = "Reading your albums…";
-        $("scan-note").textContent = "Then the list is saved and your choices appear.";
+        $("scan-note").textContent = d.counting ? "Counting the photos in your albums…"
+          : d.album ? `Album ${num(d.index)} of ${num(d.albums)}: ${d.album}${d.size ? ` (${num(d.seen)} of ${num(d.size)})` : ""}`
+          : "Then the list is saved and your choices appear.";
       } else if (p.stage === "saving") {
         $("scan-what").textContent = "Saving the list…";
         $("scan-note").textContent = "Your choices appear in a moment.";
       }
+      const unit = p.stage === "albums" ? (d.by === "photos" ? " photos" : " albums") : "";
       const left = p.stage_eta ? ` · about ${dur(p.stage_eta)} left` : "";
-      $("scan-count").textContent = p.total ? `${num(p.done)} of ${num(p.total)}${left}` : "";
+      $("scan-count").textContent = p.total ? `${num(p.done)} of ${num(p.total)}${unit}${left}` : "";
       $("scan-bar").style.width = `${pct(p.done, p.total)}%`;
     }
     show($("scope"), scanned && !!sum);

@@ -66,6 +66,7 @@ class Progress:
     # "saving"), each with its own done/total, so the page shows a bar and time left.
     stage: str = ""
     stage_started: float = 0.0
+    detail: dict = field(default_factory=dict)   # e.g. which album is being read
     current: str = ""
     message: str = ""
     started: float = 0.0
@@ -150,10 +151,12 @@ class Engine:
         def job():
             p = self.progress
 
-            def cb(n, total, stage="photos"):
-                if stage != p.stage:
-                    p.stage, p.stage_started = stage, time.time()
-                p.done, p.total = n, total
+            def cb(n, total, stage="photos", detail=None):
+                # time left is judged per stage, and again once a stage knows its total
+                # (the albums are counted first, then read)
+                if stage != p.stage or total != p.total:
+                    p.stage_started = time.time()
+                p.stage, p.done, p.total, p.detail = stage, n, total, detail or {}
             self.items = self.icloud.scan(cb)
             cb(0, len(self.items), "saving")
             self.state.upsert_items(self.items, progress=lambda n, t: cb(n, t, "saving"))

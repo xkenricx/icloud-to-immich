@@ -234,19 +234,49 @@ class ICloud:
                 add(asset, hidden=True)
         progress(total, total)
 
-        # Albums are read one by one after the photos; with a big library that takes
-        # minutes, so it gets its own stage on the page instead of sitting at 100%.
-        own = [a for a in albums if a.name not in SMART_ALBUMS]
-        for k, album in enumerate(own):
-            progress(k, len(own), "albums")
-            name = album.name.strip() or "Untitled album"
-            for asset in album:
-                if asset.id in items and name not in items[asset.id].albums:
-                    items[asset.id].albums.append(name)
-        if own:
-            progress(len(own), len(own), "albums")
+        self._read_albums([a for a in albums if a.name not in SMART_ALBUMS], items, progress)
         self._links_at = time.time()
         return sorted(items.values(), key=lambda i: i.taken)
+
+    @staticmethod
+    def _read_albums(own: list, items: dict, progress: Callable) -> None:
+        """Note each photo's albums. Albums are read one by one after the photos, which
+        takes a while with a big library, so this is its own stage on the page. It's counted
+        in photos (one quick count per album), so one big album doesn't stall the bar or
+        make the time left climb, and the album being read is named."""
+        if not own:
+            return
+        progress(0, 0, "albums", {"counting": True})
+        try:
+            sizes = [max(0, int(len(a))) for a in own]
+        except Exception:  # noqa: BLE001 - the counts are only for the progress bar
+            sizes = None
+        in_albums = sum(sizes) if sizes else 0
+        before = 0
+        for k, album in enumerate(own, 1):
+            name = album.name.strip() or "Untitled album"
+            size = sizes[k - 1] if sizes else None
+
+            def tell(seen: int) -> None:
+                detail = {"album": name, "index": k, "albums": len(own), "seen": seen, "size": size}
+                if sizes:
+                    progress(min(before + seen, in_albums), in_albums, "albums", {**detail, "by": "photos"})
+                else:
+                    progress(k - 1, len(own), "albums", detail)
+
+            tell(0)
+            seen = 0
+            for asset in album:
+                seen += 1
+                if asset.id in items and name not in items[asset.id].albums:
+                    items[asset.id].albums.append(name)
+                if seen % 100 == 0:
+                    tell(seen if size is None else min(seen, size))
+            before += size or 0
+        if sizes:
+            progress(in_albums, in_albums, "albums", {"by": "photos"})
+        else:
+            progress(len(own), len(own), "albums", {})
 
     # ---------- download / delete ----------
     def _url(self, item_id: str, role: str) -> str | None:

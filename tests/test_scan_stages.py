@@ -191,25 +191,50 @@ class _Albums(list):
         return super().__getitem__(key)
 
 
+class _UncountableAlbum(_Album):
+    def __len__(self):
+        raise RuntimeError("iCloud didn't answer the count")
+
+
 class ICloudAlbumStageTest(unittest.TestCase):
-    def test_albums_get_their_own_stage_after_the_photos(self):
-        assets = [_Asset(f"a{i}") for i in range(60)]
+    def scan(self, assets, albums):
         ic = ICloud()
         ic.api = mock.MagicMock()
         ic.api.photos.all = assets
-        ic.api.photos.albums = _Albums([_Album("Library", assets), _Album("Trip", assets[:5]),
-                                        _Album("Family", assets[5:9])])
+        ic.api.photos.albums = _Albums(albums)
         calls = []
         with mock.patch("app.icloud._edited_resource", return_value=None), \
              mock.patch("app.icloud._flag", return_value=False):
-            items = ic.scan(lambda n, t, stage="photos": calls.append((stage, n, t)))
-        self.assertEqual(len(items), 60)
-        self.assertIn(("photos", 60, 60), calls)
+            items = ic.scan(lambda n, t, stage="photos", detail=None: calls.append((stage, n, t, detail)))
+        return {i.id: i for i in items}, calls
+
+    def test_albums_are_counted_in_photos_and_named(self):
+        assets = [_Asset(f"a{i}") for i in range(260)]
+        items, calls = self.scan(assets, [_Album("Library", assets), _Album("Trip", assets[:250]),
+                                          _Album("Family", assets[250:254])])
+        self.assertEqual(len(items), 260)
+        self.assertIn(("photos", 260, 260, None), calls)
         albums = [c for c in calls if c[0] == "albums"]
-        self.assertEqual(albums, [("albums", 0, 2), ("albums", 1, 2), ("albums", 2, 2)])  # smart albums skipped
-        by_id = {i.id: i for i in items}
-        self.assertEqual(by_id["a0"].albums, ["Trip"])
-        self.assertEqual(by_id["a6"].albums, ["Family"])
+        # counted first, then read: 254 photos in the two albums (the smart "Library" is skipped)
+        self.assertEqual([(n, t) for _, n, t, _ in albums],
+                         [(0, 0), (0, 254), (100, 254), (200, 254), (250, 254), (254, 254)])
+        self.assertEqual(albums[0][3], {"counting": True})
+        self.assertEqual(albums[1][3], {"album": "Trip", "index": 1, "albums": 2, "seen": 0,
+                                        "size": 250, "by": "photos"})
+        self.assertEqual(albums[3][3]["seen"], 200)
+        self.assertEqual(albums[4][3]["album"], "Family")
+        self.assertEqual(items["a0"].albums, ["Trip"])
+        self.assertEqual(items["a251"].albums, ["Family"])
+
+    def test_without_counts_it_goes_album_by_album(self):
+        assets = [_Asset(f"a{i}") for i in range(20)]
+        items, calls = self.scan(assets, [_UncountableAlbum("Trip", assets[:5]),
+                                          _UncountableAlbum("Family", assets[5:9])])
+        albums = [c for c in calls if c[0] == "albums"]
+        self.assertEqual([(n, t) for _, n, t, _ in albums], [(0, 0), (0, 2), (1, 2), (2, 2)])
+        self.assertEqual(albums[2][3]["album"], "Family")
+        self.assertIsNone(albums[2][3]["size"])
+        self.assertEqual(items["a6"].albums, ["Family"])
 
 
 if __name__ == "__main__":
