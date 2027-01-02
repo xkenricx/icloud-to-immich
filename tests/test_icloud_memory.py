@@ -38,6 +38,9 @@ class _ScanAsset:
         self.resources = {"original": mock.Mock(url="https://x", filename=f"{aid}.HEIC", size=1)}
         self.is_live_photo, self.item_type, self.asset_date = False, "image", T0 + timedelta(minutes=k)
 
+    def download_url(self, version):                  # when kept whole after a re-read
+        return f"https://cvws.example/fresh/{self.id}"
+
 
 class _Gone(_Lib):
     """A library where some photos were deleted in iCloud after reading."""
@@ -103,12 +106,21 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("no longer in iCloud", str(cm.exception))
         ic.download("a4", "original", self.dest)                     # the others still copy
 
-    def test_if_icloud_wont_answer_it_asks_to_try_again_without_rereading(self):
+    def test_if_icloud_wont_answer_a_big_library_asks_to_try_again_without_rereading(self):
+        mock.patch.object(ic_mod, "SMALL_LIBRARY", 5).start()        # 10 photos count as big here
         ic, items = self.read(10)
         self.lib._client.error = CloudKitApiError("busy")
         with self.assertRaises(ICloudError) as cm:
             ic.download("a0", "original", self.dest)
         self.assertIn("Continue", str(cm.exception))                # no whole-library re-read
+
+    def test_if_icloud_wont_answer_a_small_library_is_reread_as_before(self):
+        ic, items = self.read(10)
+        self.lib._client.error = CloudKitApiError("lookups refused for this account")
+        ic.download("a0", "original", self.dest)                    # still copies
+        self.assertIn("a0", ic._assets)                             # kept whole after the re-read
+        ic.download("a9", "original", self.dest)
+        self.assertEqual(len(self.lib._client.lookups), 1)          # re-read once, no more lookups
 
     def test_asked_to_slow_down_it_waits_and_tries_again(self):
         ic, items = self.read(10)

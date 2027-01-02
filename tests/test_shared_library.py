@@ -83,6 +83,26 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(sorted(items), [f"m{i}" for i in range(5)])
         self.assertEqual(ic.shared_count, 0)
 
+    def test_a_shared_library_that_cant_be_read_is_left_out_not_the_whole_read(self):
+        class Broken(list):
+            def __iter__(self):
+                yield _Asset("s0", 0)
+                raise RuntimeError("CloudKit said no")
+        photos = _photos([_Asset(f"m{i}", i) for i in range(4)], [])
+        photos.libraries["shared:SharedSync-1234"].all = Broken([1, 2, 3])   # len 3, fails midway
+        ic = ICloud()
+        ic.api = mock.MagicMock()
+        ic.api.photos = photos
+        notes = []
+        ic.on_note = notes.append
+        with mock.patch("app.icloud._edited_resource", return_value=None), \
+             mock.patch("app.icloud._flag", return_value=False):
+            items = ic.scan(lambda *a: None)
+        self.assertEqual(sorted(i.id for i in items), ["m0", "m1", "m2", "m3"])   # s0 taken back out
+        self.assertEqual(ic.shared_count, 0)
+        self.assertTrue(notes and "left out" in notes[0])
+        ic.close()
+
     def test_signing_in_counts_the_shared_library_too(self):
         ic = ICloud()
         ic.api = mock.MagicMock()

@@ -114,6 +114,9 @@ LINK_BATCH = 50
 # its record names; whole records are fetched a batch at a time while copying, and at
 # most LINK_CACHE are kept.
 LINK_CACHE = 4 * LINK_BATCH
+# Up to this many photos, a failed lookup falls back to re-reading the whole library, the
+# way links were renewed before 0.4 (a few hundred MB at most at this size).
+SMALL_LIBRARY = 10_000
 
 
 @dataclass
@@ -176,6 +179,7 @@ class ICloud:
         self._order: list[str] = []              # photos in copying order (by date taken)
         self._pos: dict[str, int] = {}
         self.on_status: Callable[[str], None] | None = None   # engine shows this as "current"
+        self.on_note: Callable[[str], None] | None = None     # engine adds this to the activity log
         self.shared_count = 0                    # photos in the iCloud Shared Library, if any
 
     # ---------- sign-in ----------
@@ -254,7 +258,7 @@ class ICloud:
         shared = self._shared_libraries()
         self.shared_count = sum(n for _, n in shared)
         # your own library first, then any Shared Library (it has no albums or Hidden)
-        sources = [(photos.all, False)] + [(lib.all, True) for lib, _ in shared]
+        sources = [(photos.all, False, 0)] + [(lib.all, True, count) for lib, count in shared]
         total = len(photos.all) + self.shared_count
         items: dict[str, Item] = {}
         self._assets = {}
@@ -291,12 +295,31 @@ class ICloud:
 
         self._fetched, self._refs, self._cached = {}, {}, OrderedDict()
         n = 0
-        for album, in_shared in sources:
-            for asset in album:
-                n += 1
-                add(asset, hidden=False, in_shared=in_shared)
-                if n % 25 == 0:
-                    progress(min(n, total), total)
+        for album, in_shared, count in sources:
+            added = []
+            try:
+                for asset in album:
+                    n += 1
+                    if asset.id not in items:
+                        added.append(asset.id)
+                    add(asset, hidden=False, in_shared=in_shared)
+                    if n % 25 == 0:
+                        progress(min(n, total), total)
+            except _AUTH_ERRORS:
+                raise
+            except Exception as e:  # noqa: BLE001
+                if not in_shared:
+                    raise                           # your own library: reported as always
+                # A Shared Library that can't be read is left out; your own still copies.
+                for item_id in added:
+                    items.pop(item_id, None)
+                    self._refs.pop(item_id, None)
+                    self._assets.pop(item_id, None)
+                    self._fetched.pop(item_id, None)
+                self.shared_count -= count
+                if self.on_note:
+                    self.on_note(f"The iCloud Shared Library couldn't be read ({e}), so it's left "
+                                 "out this time. Your own library is read as usual.")
         albums = photos.albums
         if "Hidden" in albums:
             for asset in albums["Hidden"]:
@@ -388,11 +411,12 @@ class ICloud:
 
     def _refresh(self, item_id: str) -> None:
         """Fresh links for this photo: one quick lookup for it and the next ones to copy, or,
-        where lookups aren't possible, one pass over the whole library. A referenced photo
-        is never renewed by re-reading: that brings back the gigabytes the references avoid."""
+        where lookups aren't possible, one pass over the whole library. If the lookup fails
+        for a referenced photo, a small library is re-read as before 0.4 (that's fine at its
+        size); a big one isn't, since that brings back the gigabytes the references avoid."""
         if self._lookup_library(item_id) is not None and self._refresh_some(self._upcoming(item_id)):
             return
-        if item_id in self._refs:
+        if item_id in self._refs and len(self._refs) + len(self._assets) > SMALL_LIBRARY:
             raise ICloudError("iCloud didn't answer when asked for download links. Nothing was "
                               "lost: click Continue to try again.")
         self._refresh_all()
@@ -489,7 +513,7 @@ class ICloud:
             raise ICloudError("iCloud didn't answer when asked for fresh download links. Nothing "
                               "was lost: click Continue to try again.") from e
         now = time.time()
-        for item_id in list(self._assets):
+        for item_id in [*self._assets, *self._refs]:   # referenced ones too (small libraries)
             if item_id in fresh:
                 self._assets[item_id] = fresh[item_id]
                 self._fetched[item_id] = now

@@ -153,6 +153,8 @@ class Engine:
     def start_scan(self) -> None:
         def job():
             p = self.progress
+            if hasattr(self.icloud, "on_note"):
+                self.icloud.on_note = p.note        # e.g. a Shared Library it had to leave out
 
             def cb(n, total, stage="photos", detail=None):
                 # time left is judged per stage, and again once a stage knows its total
